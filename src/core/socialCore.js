@@ -1,6 +1,6 @@
 /**
  * src/core/socialCore.js
- * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.3 準拠）
+ * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.4 準拠）
  * DOM・描画ゼロの純粋 ES モジュール
  */
 
@@ -313,32 +313,111 @@ export function stepSocialWorld(world, events = [], rng = Math.random) {
     }
   }
 
-  // 3. 稀な下克上判定（クールダウン付き）
+  // 3. 裏切り（寝返り／挑戦）と下克上（仕様書 v1.4、2026-12-12 ユーザー設計）
+  // 「ボスが弱ったり悪に染まった時に、幹部の誰かがボスを裏切り、
+  // 自分がボスになろうとする。敵対組織に寝返るか、ボスを倒そうとし、
+  // ボスを倒せばその幹部がボスに、負ければボスに従順になる。」
+  // 既存の下克上（COUP）はこの「挑戦が成功した結末」として統合し、
+  // 引き金（忠誠の浸食）・寝返り型・決着判定・敗北時の従順化を補った。
   const coupProb = world.aiProfile?.coupProbability ?? 0.18;
   const coupCd = world.aiProfile?.coupCooldownTicks ?? 12;
+  const totalRooms = Math.max(1, world.rooms.length);
+  const ownedCount = (fid) => world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0);
+
+  // 3a. 引き金：弱体（保有境界が1以下）または悪化（長の wrath >= 0.70＝
+  // 暴君化）した勢力では、幹部の忠誠が毎ティックわずかに削れていく。
+  // 削れた幹部はやがて予兆（OMEN_COUP）の条件へ近づき、裏切りの候補になる。
+  for (const f of Object.values(world.factions)) {
+    const boss = world.actors[f.bossId];
+    const weak = ownedCount(f.id) <= 1;
+    const corrupt = (boss?.wrath ?? 0) >= 0.70;
+    if (!weak && !corrupt) continue;
+    for (const lid of f.lieutenantIds) {
+      const lt = world.actors[lid];
+      lt.loyalty = clamp(lt.loyalty - 0.006, 0, 1);
+    }
+  }
+
+  // 3b. 裏切りの解決：予兆の条件（loyalty <= 0.30 かつ ambition >= 0.70）を
+  // 満たす幹部が候補。候補が複数いれば ambition − loyalty が最大の者。
+  // 本人の冷却期間（betrayalCooldown、ティック数）中は候補にならない。
   for (const f of Object.values(world.factions)) {
     if (f.coupCooldown > 0) {
       f.coupCooldown -= 1;
       continue;
     }
-    const rebelId = f.lieutenantIds.find((lid) => {
+    let rebelId = null;
+    let rebelScore = -Infinity;
+    for (const lid of f.lieutenantIds) {
       const lt = world.actors[lid];
-      return lt.loyalty <= 0.22 && lt.ambition >= 0.78;
-    });
-    if (rebelId && rng() < coupProb) {
+      if ((lt.betrayalCooldown ?? 0) > 0) continue;
+      if (lt.loyalty <= 0.30 && lt.ambition >= 0.70 && lt.ambition - lt.loyalty > rebelScore) {
+        rebelId = lid;
+        rebelScore = lt.ambition - lt.loyalty;
+      }
+    }
+    if (!rebelId || rng() >= coupProb) continue;
+    const rebel = world.actors[rebelId];
+    const share = ownedCount(f.id) / totalRooms;
+
+    // 形態の選択：自勢力より保有境界の多い敵対勢力があれば、そちらへの
+    // 寝返りが起こり得る（確率 0.40）。なければ長への挑戦のみ。
+    const stronger = Object.values(world.factions)
+      .filter((g) => g.id !== f.id && ownedCount(g.id) > ownedCount(f.id))
+      .sort((a, b) => ownedCount(b.id) - ownedCount(a.id) || b.power - a.power);
+    if (stronger.length && rng() < 0.40) {
+      // 寝返り：幹部が敵対勢力の幹部枠へ移る。元の勢力は幹部を1人失う。
+      const target = stronger[0];
+      f.lieutenantIds = f.lieutenantIds.filter((id) => id !== rebelId);
+      target.lieutenantIds = [...target.lieutenantIds, rebelId];
+      rebel.loyalty = 0.55;
+      rebel.betrayalCooldown = 45;
+      f.coupCooldown = coupCd;
+      const key = [f.id, target.id].sort().join(':');
+      if (world.relations[key] !== undefined) {
+        world.relations[key] = clamp(world.relations[key] - 0.12, 0, 1);
+      }
+      log.push({ kind: 'BETRAYAL', form: 'defect', factionId: f.id, actorId: rebelId, toFactionId: target.id });
+      continue;
+    }
+
+    // 挑戦の決着：挑戦者側＝野心＋長の支配の弱さ＋rng の揺らぎ、
+    // 長側＝勢力の power と支配シェア＋忠実な幹部の忠誠の平均。
+    const others = f.lieutenantIds.filter((id) => id !== rebelId).map((id) => world.actors[id]);
+    const support = others.length ? others.reduce((s, a) => s + a.loyalty, 0) / others.length : 0.3;
+    const challengerScore = rebel.ambition * 0.8 + (1 - share) * 0.3 + rng() * 0.4;
+    const bossScore = f.power * 0.55 + share * 0.5 + support * 0.4;
+    if (challengerScore > bossScore) {
+      // 勝利：幹部が新しい長に就く（loyalty は長の値 1.0）。旧長は幹部へ
+      // 降格し、野心を下げ、忠誠は中程度に置く。ログ種別は既存の COUP。
       const oldBossId = f.bossId;
+      const oldBoss = world.actors[oldBossId];
       f.bossId = rebelId;
       f.lieutenantIds = f.lieutenantIds.map((id) => (id === rebelId ? oldBossId : id));
       f.coupCooldown = coupCd;
-      world.actors[rebelId].loyalty = 0.65;
+      rebel.loyalty = 1.0;
+      oldBoss.ambition = clamp(oldBoss.ambition - 0.25, 0, 1);
+      oldBoss.loyalty = 0.5;
       log.push({ kind: 'COUP', factionId: f.id, oldBossId, newBossId: rebelId });
+    } else {
+      // 敗北：幹部は従順になる（忠誠を大きく上げ、野心を下げ、恐怖を
+      // 上げる）。冷却期間のあいだ再挑戦の候補にはならない。
+      rebel.loyalty = Math.max(rebel.loyalty, 0.78);
+      rebel.ambition = clamp(rebel.ambition - 0.20, 0, 1);
+      rebel.fear = clamp(rebel.fear + 0.20, 0, 1);
+      rebel.betrayalCooldown = 60;
+      f.coupCooldown = Math.ceil(coupCd / 2);
+      log.push({ kind: 'BETRAYAL', form: 'challenge_failed', factionId: f.id, actorId: rebelId });
     }
   }
 
-  // 4. 自然減衰（感情の永久張り付き防止）
+  // 4. 自然減衰（感情の永久張り付き防止）と裏切りの冷却期間の経過
+  // betrayalCooldown は v1.4 で追加した任意項目。旧セーブ（スナップ
+  // ショット）には存在しないため、未定義は 0 として扱う（後方互換）。
   for (const actor of Object.values(world.actors)) {
     actor.wrath = clamp(actor.wrath * 0.96, 0, 1);
     actor.fear = clamp(actor.fear * 0.96, 0, 1);
+    if ((actor.betrayalCooldown ?? 0) > 0) actor.betrayalCooldown -= 1;
   }
 
   world.tick += 1;
