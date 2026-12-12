@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KNOT TOWN — Where AI Lives</title>
+<meta name="theme-color" content="#101938">
+<link rel="icon" type="image/png" sizes="32x32" href="knot-town-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="knot-town-icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="knot-town-icon-180.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#0d1428;--panel:#16203c;--panel2:#1c2949;--line:#3a4a75;--gold:#f4b858;--text:#eef1f8;--muted:#a9b4d0}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--text);font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;padding:12px}
+.wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+h2{margin:0 0 8px;font-size:.95rem;color:var(--gold)}
+button,select{width:100%;text-align:left;white-space:nowrap;overflow:hidden;background:var(--panel2);color:var(--text);border:1px solid var(--gold);border-radius:8px;padding:12px;font-size:.95rem;cursor:pointer;margin:0 0 8px}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--gold);color:#141b31;font-weight:700}
+.row{display:flex;flex-direction:column}
+.bar{height:8px;background:#0a0f20;border-radius:4px;overflow:hidden;margin:3px 0 7px}
+.bar>i{display:block;height:100%;background:var(--gold)}
+.card{background:#111a33;border-left:4px solid var(--gold);border-radius:8px;padding:10px;margin:0 0 10px;font-size:.85rem}
+.card img{width:100%;height:110px;object-fit:cover;border-radius:6px;display:block;margin:0 0 8px}
+.axis{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted)}
+.kawa{font-size:.9rem;line-height:1.7}
+.kawa div{border-bottom:1px dashed var(--line);padding:6px 0}
+.small{font-size:.78rem;color:var(--muted);line-height:1.6}
+#titleScreen{text-align:center;padding-top:24px}
+#titleScreen img.logo{width:88%;max-width:460px;border:1px solid #fff;border-radius:6px}
+.mission{font-size:.95rem;line-height:1.9;margin:16px 4px;text-align:left}
+.ver{text-align:center;color:var(--muted);font-size:.75rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="titleScreen">
+<img class="logo" src="knot-town-logo.jpg" alt="KNOT TOWN — Where AI Lives">
+<p class="mission">この街では、誰もあなたの指示を待ちません。住人たちは勝手に結び、ほどけ、裏切ります。あなたに許されるのは、1日に1手だけ、結び目に触れること。噂を流すか、仲介するか、肩入れするか、静かに見届けるか。その1手の先で、街がどう姿を変えるかを見届けてください。</p>
+<div class="row">
+<button id="btnStart" class="primary" type="button">はじめる</button>
+<button id="btnContinue" type="button">つづきから</button>
+<button id="btnSfxTitle" type="button">効果音：ON</button>
+</div>
+<p class="small">進行はこの端末に自動で保存されます。いま入っているカートリッジは「幕末・霧の湊」です。</p>
+<p class="ver">KNOT TOWN v0.1.0</p>
+</div>
+
+<div id="gameScreen" hidden>
+<section>
+<h2 id="dayLine">第1日</h2>
+<div class="small" id="cartLine"></div>
+<div class="row" style="margin-top:8px">
+<button id="btnSfx" type="button">効果音：ON</button>
+<button id="btnBack" type="button">タイトルへ戻る</button>
+<button id="btnReset" type="button">最初からやり直す</button>
+</div>
+</section>
+
+<section>
+<h2>境界（まちの結び目）</h2>
+<div id="roomList"></div>
+</section>
+
+<section>
+<h2>勢力と人々</h2>
+<div id="factionList"></div>
+</section>
+
+<section>
+<h2>勢力のあいだ</h2>
+<div id="relationList"></div>
+</section>
+
+<section>
+<h2>瓦版</h2>
+<div class="kawa" id="kawaList"></div>
+</section>
+
+<section>
+<h2>今日の1手（昼に1回だけ）</h2>
+<div class="axis"><span>対象の勢力</span></div>
+<select id="selTarget"></select>
+<div class="axis"><span>相手の勢力（仲介のとき）</span></div>
+<select id="selRival"></select>
+<div class="row">
+<button id="btnRumor" class="primary" type="button">噂を流す</button>
+<button id="btnMediate" type="button">仲介する</button>
+<button id="btnAssist" type="button">肩入れする</button>
+<button id="btnObserve" type="button">静観する（予兆が多く見えます）</button>
+</div>
+</section>
+</div>
+
+</div>
+<script>
+"use strict";
+/**
+ * src/core/socialCore.js
+ * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.0 準拠）
+ * DOM・描画ゼロの純粋 ES モジュール
+ */
+
+const SAVE_KEY = 'bakumatsu_port_v01_save';
+
+const CARTRIDGE = {
+  "actors": {
+    "enomoto_h": {
+      "ambition": 0.74,
+      "fear": 0.15,
+      "giftedItem": false,
+      "id": "enomoto_h",
+      "itemId": "blade_wave",
+      "loyalty": 0.34,
+      "name": "榎本 隼人",
+      "respect": 0.35,
+      "wrath": 0.15
+    },
+    "graham": {
+      "ambition": 0.62,
+      "fear": 0.2,
+      "giftedItem": false,
+      "id": "graham",
+      "itemId": "coil_spring",
+      "loyalty": 0.52,
+      "name": "グレアム技師",
+      "respect": 0.25,
+      "wrath": 0.2
+    },
+    "ito_s": {
+      "ambition": 0.48,
+      "fear": 0.25,
+      "giftedItem": false,
+      "id": "ito_s",
+      "itemId": "seal_cipher",
+      "loyalty": 0.72,
+      "name": "伊藤 静",
+      "respect": 0.35,
+      "wrath": 0.1
+    },
+    "katsura_m": {
+      "ambition": 0.55,
+      "fear": 0.2,
+      "giftedItem": false,
+      "id": "katsura_m",
+      "itemId": "key_floodgate",
+      "loyalty": 1.0,
+      "name": "桂 宗一郎",
+      "respect": 0.3,
+      "wrath": 0.15
+    },
+    "kuroda": {
+      "ambition": 0.45,
+      "fear": 0.1,
+      "giftedItem": false,
+      "id": "kuroda",
+      "itemId": "pass_iron",
+      "loyalty": 1.0,
+      "name": "黒田 鉄斎",
+      "respect": 0.2,
+      "wrath": 0.25
+    },
+    "saito_r": {
+      "ambition": 0.28,
+      "fear": 0.1,
+      "giftedItem": false,
+      "id": "saito_r",
+      "itemId": "sheath_cold",
+      "loyalty": 0.84,
+      "name": "斉藤 律",
+      "respect": 0.3,
+      "wrath": 0.15
+    },
+    "serizawa_k": {
+      "ambition": 0.76,
+      "fear": 0.05,
+      "giftedItem": false,
+      "id": "serizawa_k",
+      "itemId": "hook_lantern",
+      "loyalty": 0.38,
+      "name": "芹沢 源吾",
+      "respect": 0.15,
+      "wrath": 0.35
+    },
+    "takasugi_j": {
+      "ambition": 0.8,
+      "fear": 0.05,
+      "giftedItem": false,
+      "id": "takasugi_j",
+      "itemId": "boots_salt",
+      "loyalty": 0.44,
+      "name": "高杉 甚内",
+      "respect": 0.25,
+      "wrath": 0.3
+    },
+    "vane": {
+      "ambition": 0.7,
+      "fear": 0.3,
+      "giftedItem": false,
+      "id": "vane",
+      "itemId": "lens_prism",
+      "loyalty": 1.0,
+      "name": "ヴェイン商館長",
+      "respect": 0.15,
+      "wrath": 0.1
+    }
+  },
+  "aiProfile": {
+    "adaptationCap": {
+      "boss": 0.72,
+      "grunt": 0.25,
+      "lieutenant": 0.5
+    },
+    "coupCooldownTicks": 12,
+    "coupProbability": 0.18
+  },
+  "cartridgeId": "bakumatsu_port_v01",
+  "display": {
+    "actorLabel": "浪人",
+    "currencyLabel": "両",
+    "title": "幕末・霧の湊"
+  },
+  "era": "bakumatsu",
+  "factions": {
+    "choshu_guild": {
+      "bossId": "katsura_m",
+      "color": "#8c3b32",
+      "coupCooldown": 0,
+      "id": "choshu_guild",
+      "lieutenantIds": [
+        "takasugi_j",
+        "ito_s"
+      ],
+      "name": "長州廻船組",
+      "power": 1.0,
+      "stance": "GUARD"
+    },
+    "kurofune_syndicate": {
+      "bossId": "vane",
+      "color": "#4f5a46",
+      "coupCooldown": 0,
+      "id": "kurofune_syndicate",
+      "lieutenantIds": [
+        "graham",
+        "enomoto_h"
+      ],
+      "name": "黒船商館",
+      "power": 1.05,
+      "stance": "GUARD"
+    },
+    "shinsengai": {
+      "bossId": "kuroda",
+      "color": "#2f5d7c",
+      "coupCooldown": 0,
+      "id": "shinsengai",
+      "lieutenantIds": [
+        "serizawa_k",
+        "saito_r"
+      ],
+      "name": "新撰会",
+      "power": 1.15,
+      "stance": "GUARD"
+    }
+  },
+  "relations": {
+    "choshu_guild:kurofune_syndicate": 0.52,
+    "choshu_guild:shinsengai": 0.22,
+    "kurofune_syndicate:shinsengai": 0.46
+  },
+  "rooms": [
+    {
+      "control": 0.68,
+      "id": "north_gate",
+      "ownerFactionId": "shinsengai",
+      "place": "北の番所",
+      "rivalFactionId": "choshu_guild"
+    },
+    {
+      "control": 0.58,
+      "id": "wharf_west",
+      "ownerFactionId": "choshu_guild",
+      "place": "西波止場",
+      "rivalFactionId": "kurofune_syndicate"
+    },
+    {
+      "control": 0.54,
+      "id": "canal_lock",
+      "ownerFactionId": "choshu_guild",
+      "place": "運河の水門",
+      "rivalFactionId": "shinsengai"
+    },
+    {
+      "control": 0.62,
+      "id": "concession",
+      "ownerFactionId": "kurofune_syndicate",
+      "place": "居留地石橋",
+      "rivalFactionId": "shinsengai"
+    }
+  ],
+  "templates": {
+    "BETRAYAL": "{boss}が劣勢の{oldAlly}から手を引き、{newAlly}の荷揚げを黙認した。",
+    "BOSS_HIDE": "{area}の{boss}は{place}の奥蔵へ引き、{lieutenant}に木戸を閉じさせた。",
+    "BOSS_WRATH": "{area}の{boss}が刀の鯉口を切る。「{actor}の峰打ち、次は{place}で受けて立つ」",
+    "COUP": "夜半の政変。{lieutenant}が{boss}を退け、{area}の印章を奪った。",
+    "MEDIATED": "{factionA}と{factionB}の使いが茶屋で顔を合わせ、今宵の抜刀を見送った。",
+    "OMEN_COUP": "{area}の詰所で{lieutenant}が{boss}の采配に眉をひそめた。",
+    "PEACE_GIFT": "{area}の{boss}が礼を述べる。「{item}を預けよう。{place}は顔パスだ」"
+  },
+  "tick": 0
+};
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function createInitialWorld(cartridge = CARTRIDGE) {
+  return JSON.parse(JSON.stringify(cartridge));
+}
+
+function renderDiffLine(templates, event, names = {}) {
+  const tpl = templates?.[event?.kind] ?? '{area}で小さな騒ぎがあった。';
+  return tpl.replace(/\{(\w+)\}/g, (_, k) => names[k] ?? event?.[k] ?? '');
+}
+
+function stepSocialWorld(world, events = [], rng = Math.random) {
+  const log = [];
+
+  // 1. 外部イベント反映（④のプレイヤー介入・⑤の戦闘／通報結果）
+  for (const ev of events) {
+    const f = world.factions[ev.factionId];
+    if (!f) continue;
+    const boss = world.actors[f.bossId];
+
+    if (ev.type === 'SQUAD_REPORTED') {
+      boss.wrath = clamp(boss.wrath + (ev.witnessedMerciless ? 0.32 : 0.18), 0, 1);
+      boss.fear = clamp(boss.fear + 0.10, 0, 1);
+      for (const lid of f.lieutenantIds) {
+        const lt = world.actors[lid];
+        lt.wrath = clamp(lt.wrath + 0.09, 0, 1);
+        lt.fear = clamp(lt.fear + 0.06, 0, 1);
+      }
+      f.stance = boss.fear > boss.wrath + 0.15 ? 'HIDE' : boss.wrath >= 0.65 ? 'CHALLENGE' : 'GUARD';
+      log.push({ kind: f.stance === 'HIDE' ? 'BOSS_HIDE' : 'BOSS_WRATH', factionId: f.id });
+    }
+
+    if (ev.type === 'SQUAD_SPARED') {
+      boss.fear = clamp(boss.fear + 0.08, 0, 1);
+      boss.wrath = clamp(boss.wrath - 0.06, 0, 1);
+      log.push({ kind: 'SQUAD_SPARED', factionId: f.id });
+    }
+
+    if (ev.type === 'ALLY_ASSISTED') {
+      boss.respect = clamp(boss.respect + 0.28, 0, 1);
+      boss.wrath = clamp(boss.wrath - 0.15, 0, 1);
+      const rivalBossSeen = new Set();
+      for (const room of world.rooms) {
+        if (room.ownerFactionId !== f.id || !room.rivalFactionId) continue;
+        room.control = clamp(room.control + 0.22, 0, 1);
+        const rival = world.factions[room.rivalFactionId];
+        if (rival && !rivalBossSeen.has(rival.bossId)) {
+          rivalBossSeen.add(rival.bossId);
+          const rb = world.actors[rival.bossId];
+          rb.wrath = clamp(rb.wrath + 0.16, 0, 1);
+        }
+      }
+      if (boss.respect >= 0.75 && !boss.giftedItem) {
+        boss.giftedItem = true;
+        log.push({ kind: 'PEACE_GIFT', factionId: f.id, item: boss.itemId });
+      }
+    }
+
+    if (ev.type === 'FACTION_DEFEATED') {
+      boss.fear = clamp(boss.fear + 0.20, 0, 1);
+      for (const lid of f.lieutenantIds) {
+        const lt = world.actors[lid];
+        lt.loyalty = clamp(lt.loyalty - 0.22, 0, 1);
+        lt.ambition = clamp(lt.ambition + 0.16, 0, 1);
+      }
+      const frontRoom = world.rooms.find((r) => r.ownerFactionId === f.id && r.rivalFactionId);
+      if (frontRoom) {
+        frontRoom.control = clamp(frontRoom.control - 0.45, 0, 1);
+      }
+    }
+  }
+
+  // 2. 境界 control の緩やかな揺らぎと管轄反転
+  for (const room of world.rooms) {
+    if (world.controlFrozen) continue;
+    if (!room.rivalFactionId) continue;
+    const ownerPower = world.factions[room.ownerFactionId]?.power ?? 1;
+    const rivalPower = world.factions[room.rivalFactionId]?.power ?? 1;
+    const drift = clamp((ownerPower - rivalPower) * 0.04, -0.05, 0.05);
+    room.control = clamp(room.control + drift, 0, 1);
+    if (room.control < 0.5) {
+      const prev = room.ownerFactionId;
+      room.ownerFactionId = room.rivalFactionId;
+      room.rivalFactionId = prev;
+      room.control = 1 - room.control;
+      log.push({
+        kind: 'FLIP',
+        roomId: room.id,
+        place: room.place,
+        ownerFactionId: room.ownerFactionId,
+        rivalFactionId: room.rivalFactionId,
+      });
+    }
+  }
+
+  // 3. 稀な下克上判定（クールダウン付き）
+  const coupProb = world.aiProfile?.coupProbability ?? 0.18;
+  const coupCd = world.aiProfile?.coupCooldownTicks ?? 12;
+  for (const f of Object.values(world.factions)) {
+    if (f.coupCooldown > 0) {
+      f.coupCooldown -= 1;
+      continue;
+    }
+    const rebelId = f.lieutenantIds.find((lid) => {
+      const lt = world.actors[lid];
+      return lt.loyalty <= 0.22 && lt.ambition >= 0.78;
+    });
+    if (rebelId && rng() < coupProb) {
+      const oldBossId = f.bossId;
+      f.bossId = rebelId;
+      f.lieutenantIds = f.lieutenantIds.map((id) => (id === rebelId ? oldBossId : id));
+      f.coupCooldown = coupCd;
+      world.actors[rebelId].loyalty = 0.65;
+      log.push({ kind: 'COUP', factionId: f.id, oldBossId, newBossId: rebelId });
+    }
+  }
+
+  // 4. 自然減衰（感情の永久張り付き防止）
+  for (const actor of Object.values(world.actors)) {
+    actor.wrath = clamp(actor.wrath * 0.96, 0, 1);
+    actor.fear = clamp(actor.fear * 0.96, 0, 1);
+  }
+
+  world.tick += 1;
+  return log;
+}
+
+function runTownDay(world, action, rng = Math.random) {
+  const dayLog = [];
+
+  // 朝：自律進行＋予兆スキャン
+  dayLog.push(...stepSocialWorld(world, [], rng));
+  const omens = [];
+  if (action?.type === 'OBSERVE') {
+    for (const f of Object.values(world.factions)) {
+      const risky = f.lieutenantIds.find((lid) => {
+        const lt = world.actors[lid];
+        return lt.loyalty <= 0.30 && lt.ambition >= 0.70;
+      });
+      if (risky) omens.push({ kind: 'OMEN_COUP', factionId: f.id, lieutenantId: risky });
+    }
+  }
+
+  // 昼：プレイヤーの1手をイベントへ変換して投入
+  const noonEvents = [];
+  if (action?.type === 'RUMOR') {
+    const f = world.factions[action.factionId];
+    if (f) {
+      f.rumorStreak = (f.rumorStreak ?? 0) + 1;
+      const lt = world.actors[action.lieutenantId ?? f.lieutenantIds[0]];
+      if (lt) {
+        lt.ambition = clamp(lt.ambition + 0.14, 0, 1);
+        lt.loyalty = clamp(lt.loyalty - 0.10, 0, 1);
+      }
+      if (f.rumorStreak >= 3) {
+        const boss = world.actors[f.bossId];
+        boss.wrath = clamp(boss.wrath + 0.12, 0, 1);
+        f.rumorStreak = 0;
+        dayLog.push({ kind: 'BOSS_WRATH', factionId: f.id });
+      }
+    }
+  } else if (action?.type === 'MEDIATE') {
+    world.controlFrozen = true;
+    const key = [action.factionA, action.factionB].sort().join(':');
+    world.relations[key] = clamp((world.relations[key] ?? 0.4) + 0.18, 0, 1);
+    dayLog.push({ kind: 'MEDIATED', factionA: action.factionA, factionB: action.factionB });
+  } else if (action?.type === 'ASSIST') {
+    noonEvents.push({ type: 'ALLY_ASSISTED', factionId: action.factionId });
+  }
+
+  dayLog.push(...stepSocialWorld(world, noonEvents, rng));
+
+  // 夜：決着ティック
+  dayLog.push(...stepSocialWorld(world, [], rng));
+  delete world.controlFrozen;
+
+  return { day: Math.floor(world.tick / 3), omens, log: dayLog };
+}
+
+
+/* ===== KNOT TOWN wrapper (adapter layer only; the core above is canonical) ===== */
+const ITEM_NAMES = {pass_iron:"鉄札の通行手形",hook_lantern:"鉤提灯",sheath_cold:"氷雨の鞘",key_floodgate:"水門の真鍮鍵",boots_salt:"潮踏みの足袋",seal_cipher:"蘭字の割符",lens_prism:"分光単眼鏡",coil_spring:"発条脚絆",blade_wave:"波紋の鍔"};
+const ROOM_BG = {north_gate:"assets/bg-north-gate.jpg",wharf_west:"assets/bg-wharf-west.jpg",canal_lock:"assets/bg-canal-lock.jpg",concession:"assets/bg-concession.jpg"};
+const KAWA_KEY = "knot-town:kawaraban";
+const SFX_KEY = "knot-town:sfx";
+let world = null;
+let kawa = [];
+try { kawa = JSON.parse(localStorage.getItem(KAWA_KEY) || "[]");} catch { kawa = [];}
+
+function hasSave(){ try { const r = localStorage.getItem(SAVE_KEY); if(!r) return false; return JSON.parse(r)?.cartridgeId === CARTRIDGE.cartridgeId;} catch { return false;}}
+function loadWorld(){ try { const r = localStorage.getItem(SAVE_KEY); if(r){ const p = JSON.parse(r); if(p?.cartridgeId === CARTRIDGE.cartridgeId) return p;}} catch {} return createInitialWorld(CARTRIDGE);}
+function saveWorld(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify(world)); localStorage.setItem(KAWA_KEY, JSON.stringify(kawa.slice(0,60)));} catch {}}
+function dayOf(){ return Math.floor((world?.tick?? 0) / 3) + 1;}
+function fname(id){ return world.factions[id]?.name?? id;}
+function aname(id){ return world.actors[id]?.name?? id;}
+
+function namesFor(ev){
+const n = { area:"", boss:"", lieutenant:"", actor: world.display?.actorLabel?? "", place:"", item:"", factionA:"", factionB:""};
+const f = ev.factionId? world.factions[ev.factionId]: null;
+if (f){
+n.area = f.name;
+n.boss = aname(f.bossId);
+n.lieutenant = aname(f.lieutenantIds[0]);
+const room = world.rooms.find(r => r.ownerFactionId === f.id);
+if (room) n.place = room.place;
+const boss = world.actors[f.bossId];
+if (boss?.itemId) n.item = ITEM_NAMES[boss.itemId]?? boss.itemId;
+}
+if (ev.kind === "COUP"){ n.lieutenant = aname(ev.newBossId); n.boss = aname(ev.oldBossId);}
+if (ev.kind === "OMEN_COUP"){ n.lieutenant = aname(ev.lieutenantId);}
+if (ev.place) n.place = ev.place;
+if (ev.item) n.item = ITEM_NAMES[ev.item]?? ev.item;
+if (ev.factionA) n.factionA = fname(ev.factionA);
+if (ev.factionB) n.factionB = fname(ev.factionB);
+return n;
+}
+function lineFor(ev){
+if (ev.kind === "FLIP") return `${ev.place?? "境界"}の管轄が移りました。新たな持ち主は${fname(ev.ownerFactionId)}です。`;
+if (ev.kind === "SQUAD_SPARED") return `${fname(ev.factionId)}の隊は、倒れた相手に止めを刺しませんでした。`;
+return renderDiffLine(world.templates, ev, namesFor(ev));
+}
+
+const AXES = [["wrath","怒"],["fear","恐"],["respect","敬"],["loyalty","忠"],["ambition","野"]];
+function bar(label, v){
+return `<div class="axis"><span>${label}</span><span>${v.toFixed(2)}</span></div><div class="bar"><i style="width:${Math.round(v*100)}%"></i></div>`;
+}
+function render(){
+document.getElementById("dayLine").textContent = `第${dayOf()}日 ― ${world.display?.title?? ""}`;
+document.getElementById("cartLine").textContent = `カートリッジ：${world.display?.title?? world.cartridgeId}`;
+document.getElementById("roomList").innerHTML = world.rooms.map(r => {
+const owner = world.factions[r.ownerFactionId];
+return `<div class="card" style="border-left-color:${owner?.color?? "#f4b858"}">${ROOM_BG[r.id]? `<img src="${ROOM_BG[r.id]}" alt="">`: ""}<b>${r.place}</b>（${owner?.name?? ""}）${bar("control", r.control)}<div class="small">対抗：${fname(r.rivalFactionId)}</div></div>`;
+}).join("");
+document.getElementById("factionList").innerHTML = Object.values(world.factions).map(f => {
+const boss = world.actors[f.bossId];
+const lts = f.lieutenantIds.map(id => { const a = world.actors[id]; return `${a.name}（忠${a.loyalty.toFixed(2)}／野${a.ambition.toFixed(2)}${a.giftedItem? "／譲渡済": ""}）`;}).join("、");
+return `<div class="card" style="border-left-color:${f.color}"><b>${f.name}</b> ― ${boss.name}（${world.display?.actorLabel?? ""}たちの長）${boss.giftedItem? ` ― 譲渡：${ITEM_NAMES[boss.itemId]?? boss.itemId}`: ""}${AXES.map(([k,ja]) => bar(ja, boss[k])).join("")}<div class="small">幹部：${lts}／構え：${f.stance}</div></div>`;
+}).join("");
+document.getElementById("relationList").innerHTML = Object.entries(world.relations).map(([k,v]) => {
+const [a,b] = k.split(":");
+return `<div class="axis"><span>${fname(a)} ⇔ ${fname(b)}</span><span>${v.toFixed(2)}</span></div><div class="bar"><i style="width:${Math.round(v*100)}%"></i></div>`;
+}).join("");
+document.getElementById("kawaList").innerHTML = kawa.length? kawa.map(l => `<div>${l}</div>`).join(""): "<div>まだ何も起きていません。</div>";
+const opts = Object.values(world.factions).map(f => `<option value="${f.id}">${f.name}</option>`).join("");
+const t = document.getElementById("selTarget"), r = document.getElementById("selRival");
+const tv = t.value, rv = r.value;
+t.innerHTML = opts; r.innerHTML = opts;
+if (tv) t.value = tv; if (rv && rv!== t.value) r.value = rv; if (r.value === t.value) { const other = Object.keys(world.factions).find(id => id!== t.value); if (other) r.value = other;}
+}
+function doDay(action){
+const res = runTownDay(world, action);
+const lines = [];
+for (const o of (res.omens?? [])) lines.push("" + lineFor(o));
+for (const ev of (res.log?? [])) lines.push(lineFor(ev));
+if (!lines.length) lines.push("静かな1日でした。");
+kawa = lines.map(l => `第${res.day}日：${l}`).concat(kawa).slice(0,60);
+saveWorld(); render();
+}
+function sfxOn(){ return localStorage.getItem(SFX_KEY)!== "off";}
+function paintSfx(){
+const label = sfxOn()? "効果音：ON": "効果音：OFF";
+document.getElementById("btnSfx").textContent = label;
+document.getElementById("btnSfxTitle").textContent = label;
+}
+function toggleSfx(){ localStorage.setItem(SFX_KEY, sfxOn()? "off": "on"); paintSfx();}
+function showGame(){ document.getElementById("titleScreen").hidden = true; document.getElementById("gameScreen").hidden = false; render();}
+function showTitle(){ document.getElementById("gameScreen").hidden = true; document.getElementById("titleScreen").hidden = false; document.getElementById("btnContinue").disabled =!hasSave();}
+
+document.getElementById("btnStart").addEventListener("click", () => {
+if (hasSave() &&!confirm("保存された進行があります。最初から始めますか？")) return;
+world = createInitialWorld(CARTRIDGE); kawa = []; saveWorld(); showGame();
+});
+document.getElementById("btnContinue").addEventListener("click", () => { world = loadWorld(); showGame();});
+document.getElementById("btnBack").addEventListener("click", showTitle);
+document.getElementById("btnReset").addEventListener("click", () => {
+if (!confirm("進行を消して最初から始めますか？")) return;
+world = createInitialWorld(CARTRIDGE); kawa = []; saveWorld(); render();
+});
+document.getElementById("btnSfx").addEventListener("click", toggleSfx);
+document.getElementById("btnSfxTitle").addEventListener("click", toggleSfx);
+document.getElementById("btnRumor").addEventListener("click", () => doDay({ type:"RUMOR", factionId: document.getElementById("selTarget").value}));
+document.getElementById("btnAssist").addEventListener("click", () => doDay({ type:"ASSIST", factionId: document.getElementById("selTarget").value}));
+document.getElementById("btnMediate").addEventListener("click", () => {
+const a = document.getElementById("selTarget").value, b = document.getElementById("selRival").value;
+if (a === b) { alert("仲介には、異なる2つの勢力が必要です。"); return;}
+doDay({ type:"MEDIATE", factionA: a, factionB: b});
+});
+document.getElementById("btnObserve").addEventListener("click", () => doDay({ type:"OBSERVE"}));
+world = loadWorld();
+paintSfx(); showTitle();
+</script>
+</body>
+</html>
