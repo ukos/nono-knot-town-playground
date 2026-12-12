@@ -28,6 +28,8 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .kawa{font-size:.9rem;line-height:1.7}
 .kawa div{border-bottom:1px dashed var(--line);padding:6px 0}
 .small{font-size:.78rem;color:var(--muted);line-height:1.6}
+.speech{background:#0d1730;border:1px solid var(--gold);border-radius:10px;padding:10px 12px;font-size:.95rem;line-height:1.8;margin:0}
+.talkBtn{margin:0 0 6px}
 #titleScreen{text-align:center;padding-top:24px}
 #titleScreen img.logo{width:88%;max-width:460px;border:1px solid #fff;border-radius:6px}
 .mission{font-size:.95rem;line-height:1.9;margin:16px 4px;text-align:left}
@@ -47,7 +49,7 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 <button id="btnSfxTitle" type="button">効果音：ON</button>
 </div>
 <p class="small">進行はこの端末に自動で保存されます。いま入っているカートリッジは「幕末・霧の湊」です。</p>
-<p class="ver">KNOT TOWN v0.1.0</p>
+<p class="ver">KNOT TOWN v0.2.0</p>
 </div>
 
 <div id="gameScreen" hidden>
@@ -69,6 +71,13 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 <section>
 <h2>勢力と人々</h2>
 <div id="factionList"></div>
+</section>
+
+<section id="talkBox" hidden>
+<h2>住人の声</h2>
+<div class="axis"><span id="talkName"></span><span id="talkKind"></span></div>
+<p class="speech" id="talkLine"></p>
+<p class="small">話しかけても、今日の1手は減りません。</p>
 </section>
 
 <section>
@@ -535,6 +544,208 @@ if (ev.kind === "SQUAD_SPARED") return `${fname(ev.factionId)}の隊は、倒れ
 return renderDiffLine(world.templates, ev, namesFor(ev));
 }
 
+/* ===== 住人のセリフ（KNOT TOWN ラッパー層。共通コアには触れない） =====
+   生成方式は瓦版と同じ「骨格テンプレート＋スロット差し込み」。LLMは呼ばない。
+   文面はすべて下の DIALOG_TEXTS（差し替え可能データブロック）に分離してある。
+   優先順位: 直近の出来事 > 最も強い感情軸 > 相手への態度 > 勢力の状況 > 日数経過 > 定番。 */
+const RECENT_KEY = "knot-town:recent-events";
+let recent = {};
+try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || "{}");} catch { recent = {};}
+const talkCount = {};
+function saveRecent(){ try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent));} catch {}}
+function factionOf(actorId){
+for (const f of Object.values(world.factions)) if (f.bossId === actorId || f.lieutenantIds.includes(actorId)) return f;
+return null;
+}
+function recordEvents(events, day){
+const rec = (actorId, data) => { if (actorId) recent[actorId] = { ...data, day };};
+for (const ev of events){
+const f = ev.factionId? world.factions[ev.factionId]: null;
+if (ev.kind === "COUP"){
+rec(ev.newBossId, { kind:"COUP_NEW", factionId: ev.factionId, otherId: ev.oldBossId });
+rec(ev.oldBossId, { kind:"COUP_OLD", factionId: ev.factionId, otherId: ev.newBossId });
+if (f) for (const id of f.lieutenantIds) if (id!== ev.newBossId && id!== ev.oldBossId) rec(id, { kind:"COUP_SIDE", factionId: ev.factionId, otherId: ev.newBossId });
+} else if (ev.kind === "PEACE_GIFT"){
+rec(f?.bossId, { kind:"PEACE_GIFT", factionId: ev.factionId, item: ev.item });
+} else if (ev.kind === "BOSS_WRATH" || ev.kind === "BOSS_HIDE"){
+rec(f?.bossId, { kind: ev.kind, factionId: ev.factionId, otherId: f?.lieutenantIds[0]});
+} else if (ev.kind === "FLIP"){
+const nf = world.factions[ev.ownerFactionId];
+if (nf){ rec(nf.bossId, { kind:"FLIP", factionId: nf.id, place: ev.place }); for (const id of nf.lieutenantIds) rec(id, { kind:"FLIP", factionId: nf.id, place: ev.place });}
+} else if (ev.kind === "MEDIATED"){
+for (const fid of [ev.factionA, ev.factionB]){ const ff = world.factions[fid]; rec(ff?.bossId, { kind:"MEDIATED", factionId: fid, otherFactionId: fid=== ev.factionA? ev.factionB: ev.factionA });}
+} else if (ev.kind === "OMEN_COUP"){
+rec(ev.lieutenantId, { kind:"OMEN_COUP", factionId: ev.factionId });
+rec(f?.bossId, { kind:"OMEN_COUP_BOSS", factionId: ev.factionId, otherId: ev.lieutenantId });
+} else if (ev.kind === "SQUAD_SPARED"){
+rec(f?.bossId, { kind:"SQUAD_SPARED", factionId: ev.factionId });
+}
+}
+saveRecent();
+}
+/* ==== セリフ文面データここから ====
+文面はすべてこのブロックに、分類キー → 文面配列 の形で分離してある。
+正式文面が届いたら、この DIALOG_TEXTS の各分類キーの
+配列の中身だけを丸ごと差し替えること。キー名とスロット記法は変えない。
+{相手} {勢力} {場所} {品物}
+{相手}=相手の人物名（態度・仲介では相手勢力名／長の名）、{勢力}=所属勢力名、
+{場所}=所属勢力が持つ境界の地名、{品物}=その人物の固有アイテム名。
+
+actors.<人物ID>.signature … 定番（人物固有）
+actors.<人物ID>.wrath /.fear /.ambition /.loyalty /.respect … 感情5軸（人物ごと）
+faction.strong（優勢） / faction.danger（劣勢） … 勢力状況
+attitude.like（好意） / attitude.hostile（敵意） … 相手への態度（{相手} 使用）
+day.early / day.mid / day.late … 日数経過
+events.<イベント種別> … イベント別（当事者用）
+※ 現在入っているのは仮文面（各分類1〜2本の無難な文）であり、
+正式文面はユーザーが Gemini へ依頼して用意する。 */
+const DIALOG_TEXTS = {
+actors: {
+kuroda: {
+signature: ["北の番所を通るなら、鉄札を見せろ。例外はない。","霧の日は怪しい舟が増える。番所の目は誤魔化せん。"],
+wrath: ["機嫌を損ねている。用件は短く言え。"],
+fear: ["……何か起きる気がする。番所の守りを固めておく。"],
+ambition: ["この湊の秩序は、俺が握る。"],
+loyalty: ["会のためなら泥でも被る。それが務めだ。"],
+respect: ["筋を通す奴は嫌いじゃない。通っていい。"]},
+serizawa_k: {
+signature: ["提灯の灯りが見えるか？　あれが俺の合図だ。","退屈な湊だ。面白い騒ぎでも起きんか。"],
+wrath: ["虫の居所が悪い。近づくな。"],
+fear: ["怖い？　俺が？　……はっ、冗談だろ。"],
+ambition: ["いずれ、この湊で一番の名前になる。"],
+loyalty: ["長には逆らわんよ。……今のところはな。"],
+respect: ["あんた、筋は通す方だな。気に入った。"]},
+saito_r: {
+signature: ["……刀は、冷たい方がいい。","斬るべき時は一瞬だ。それ以外は鞘の中だ。"],
+wrath: ["……静かにしてくれ。今は。"],
+fear: ["夜道は、静かすぎるのも良くない。"],
+ambition: ["望みは特にない。……強いて言えば、静けさだ。"],
+loyalty: ["命じられれば、斬る。それだけだ。"],
+respect: ["あんたの歩き方、嫌いじゃない。"]},
+katsura_m: {
+signature: ["水門の鍵は、この湊の喉元だ。誰にも渡さん。","舟は流れに逆らわない。人は、たまに逆らう。"],
+wrath: ["怒りはしまっておくものだ。……今は特に。"],
+fear: ["先が読めない時ほど、静かに構える。"],
+ambition: ["湊の流れを変えるのは、力ではなく仕組みだ。"],
+loyalty: ["組の行く末は、この目で見届ける。"],
+respect: ["あんたの顔は、この湊で利くようになったな。"]},
+takasugi_j: {
+signature: ["足袋の紐は締めた。あとは走るだけだ。","じっとしているのが一番苦手でな。"],
+wrath: ["腹が立って仕方ない。走ってくる！"],
+fear: ["怖さは、走れば風で飛ぶ。"],
+ambition: ["嵐を呼ぶ男になりたいね、俺は。"],
+loyalty: ["長州のために走る。それで十分だ。"],
+respect: ["あんたは話が分かる。助かるよ。"]},
+ito_s: {
+signature: ["割符の字は、一文字も間違えません。それが私の仕事です。","異国の文書は面白い。言葉の向こうに別の世界が見えます。"],
+wrath: ["……少し、苛立っています。失礼。"],
+fear: ["何か起きる予感がします。記録は残しておきましょう。"],
+ambition: ["知識は、いずれ力になります。"],
+loyalty: ["組の帳面は、私が守ります。"],
+respect: ["あなたのような方なら、通訳なしでも話が通じます。"]},
+vane: {
+signature: ["商いは信用が第一デス。","単眼鏡で見ると、霧の湊も悪くない眺めデス。"],
+wrath: ["オコッテマス。……日本語、合ってますか？"],
+fear: ["この湊、時々コワイデス。"],
+ambition: ["私の商館を、この湊一にするのデス。"],
+loyalty: ["契約は守る。それが商人デス。"],
+respect: ["アナタは信用できる。特別な取引、考えマス。"]},
+graham: {
+signature: ["発条は嘘をつかない。人は、たまにつくけどね。","この湊の水門は良い仕組みだ。少し手を入れたいね。"],
+wrath: ["機械の調子まで悪くなる。放っておいてくれ。"],
+fear: ["何か壊れる音がした気がする……気のせいか。"],
+ambition: ["私の機械を、湊中に広めたいね。"],
+loyalty: ["仕事で返します。それが私のやり方だ。"],
+respect: ["あんたの目は確かだ。部品を見せてあげよう。"]},
+enomoto_h: {
+signature: ["波紋の鍔は、先代の形見だ。軽く扱うなよ。","いつか自分の舟を持つ。それまでは学ぶさ。"],
+wrath: ["頭に血が上っている。少し一人にしてくれ。"],
+fear: ["正直、少し怖い。……でも引かない。"],
+ambition: ["この湊で、名前を残したいんだ。"],
+loyalty: ["拾ってもらった恩は、働いて返す。"],
+respect: ["あんたみたいな人になりたい、とは思っている。"]}
+},
+faction: {
+strong: ["{場所}は盤石だ。{勢力}の旗は、そう易々とは倒れない。","湊の顔役は、やはり{勢力}だな。"],
+danger: ["{場所}の足場が揺れている。正直、余裕はない。","縄張りを守り切れるか瀬戸際だ。{勢力}の名が廃るかどうかの時だ。"]
+},
+attitude: {
+like: ["{相手}とは上手くやっている。あの人の采配は悪くない。","{相手}には借りがある。いつか返さないとな。"],
+hostile: ["{相手}の顔も見たくない。次に会ったら、ただでは済まない。","{相手}とは水と油だ。{場所}で鉢合わせしないといいが。"]
+},
+day: {
+early: ["まだ始まったばかりだ。この湊のことは、これから分かる。","霧の湊の一日は長い。慌てるな。"],
+mid: ["この湊にも、だいぶ慣れてきた頃だろう。","日が経つのは早い。結び目も、だいぶ増えた。"],
+late: ["随分と日が経った。湊の顔ぶれも変わったものだ。","ここまで見届けてくれたのは、あんただけだ。"]
+},
+events: {
+COUP_NEW: ["見ての通りだ。{勢力}の印は、この私が預かる。文句があるなら夜道で言え。","{相手}の時代は終わった。……印章というのは、思ったより重いものだな。"],
+COUP_OLD: ["印は奪われても、{場所}の顔ぶれは私を覚えている。終わったと思うなよ。","下克上とは、よく言ったものだ。次は誰の番か……油断はできない。"],
+COUP_SIDE: ["一夜で長が替わった。{勢力}の者は、今日から言葉を選ばねばならない。","新しい長――{相手}の采配を見ているところだ。まだ何も言うまい。"],
+PEACE_GIFT: ["{品物}は、あんたに預けた。{場所}では顔が利くはずだ、大事に使え。","礼は済んだつもりだ。……次も頼む。その代わり、湊の平和は守る。"],
+BOSS_WRATH: ["刀の鯉口は、もう切ってある。用があるなら、{場所}で待つ。","腹の虫が収まらない。誰か、余計な火種を持ってくるなよ。"],
+BOSS_HIDE: ["しばらく奥に引く。木戸のことは{相手}に聞いてくれ。","騒ぎが収まるまで顔は出さない。それが、この湊で生き残る術だ。"],
+FLIP: ["{場所}は今日から{勢力}の縄張りだ。顔を覚えておけ。","{場所}の管轄が移った。湊の潮目が変わるぞ。"],
+MEDIATED: ["{相手}とは茶屋で顔を合わせた。今宵は刀を抜かない、それで済んだ話だ。","仲介が入った以上、無駄な斬り合いはなしだ。{相手}も同じ思いだろう。"],
+OMEN_COUP: ["長の采配か……。いや、何でもない。今のは忘れてくれ。","（{相手}の方を一瞥して）……今に分かる。私は何も言っていない。"],
+OMEN_COUP_BOSS: ["近頃、詰所の空気が妙だ。気のせいだといいのだが。","{相手}の目つきが変わった。油断はできない。"],
+SQUAD_SPARED: ["倒れた相手に止めは刺さない。それが{勢力}の流儀だ。","情けをかけたと笑うか？　生きて帰す方が、後が怖いのさ。"]
+}
+};
+/* ==== セリフ文面データここまで ==== */
+
+function fillLine(tpl, slots){ return tpl.replace(/\{([^{}]+)\}/g, (_, k) => slots[k]?? "");}
+const talkDayMark = {};
+function speakTo(actorId){
+const a = world.actors[actorId]; if (!a) return;
+const f = factionOf(actorId);
+const room = f? world.rooms.find(r => r.ownerFactionId === f.id): null;
+const slots = { "相手": "", "勢力": f?.name?? "", "場所": room?.place?? "湊", "品物": ITEM_NAMES[a.itemId]?? a.itemId?? ""};
+let pool = null, kindLabel = "";
+const ev = recent[actorId];
+if (ev && (dayOf() - ev.day) <= 2 && DIALOG_TEXTS.events[ev.kind]){
+if (ev.otherId) slots["相手"] = aname(ev.otherId);
+if (ev.otherFactionId) slots["相手"] = fname(ev.otherFactionId);
+if (ev.place) slots["場所"] = ev.place;
+if (ev.item) slots["品物"] = ITEM_NAMES[ev.item]?? ev.item;
+pool = DIALOG_TEXTS.events[ev.kind]; kindLabel = "直近の出来事";
+}
+if (!pool){
+const axis = AXES.map(([k]) => k).sort((x, y) => (a[y]?? 0) - (a[x]?? 0))[0];
+const axisPool = DIALOG_TEXTS.actors[actorId]?.[axis];
+if ((a[axis]?? 0) >= 0.45 && axisPool?.length){ pool = axisPool; kindLabel = "いまの心境";}
+}
+if (!pool && f){
+const rels = Object.entries(world.relations).filter(([k]) => k.split(":").includes(f.id))
+.map(([k, v]) => ({ other: world.factions[k.split(":").find(id => id!== f.id)], v})).filter(r => r.other);
+const best = rels.slice().sort((x, y) => y.v - x.v)[0];
+const worst = rels.slice().sort((x, y) => x.v - y.v)[0];
+if (best && best.v >= 0.55){ slots["相手"] = aname(best.other.bossId); pool = DIALOG_TEXTS.attitude.like; kindLabel = "相手への態度";}
+else if (worst && worst.v <= 0.35){ slots["相手"] = aname(worst.other.bossId); pool = DIALOG_TEXTS.attitude.hostile; kindLabel = "相手への態度";}
+}
+if (!pool && f){
+const owned = world.rooms.filter(r => r.ownerFactionId === f.id);
+const minC = owned.length? Math.min(...owned.map(r => r.control)): 0;
+if (!owned.length || minC < 0.55){ pool = DIALOG_TEXTS.faction.danger; kindLabel = "勢力の情勢";}
+else if (minC >= 0.62){ pool = DIALOG_TEXTS.faction.strong; kindLabel = "勢力の情勢";}
+}
+if (!pool && talkDayMark[actorId]!== dayOf()){
+const d = dayOf();
+pool = d <= 2? DIALOG_TEXTS.day.early: (d <= 5? DIALOG_TEXTS.day.mid: DIALOG_TEXTS.day.late);
+kindLabel = "日々のこと";
+}
+if (!pool){ pool = DIALOG_TEXTS.actors[actorId]?.signature?? ["……霧が深いな。"]; kindLabel = "顔なじみ";}
+talkDayMark[actorId] = dayOf();
+talkCount[actorId] = (talkCount[actorId]?? 0) + 1;
+const line = fillLine(pool[(talkCount[actorId] + dayOf()) % pool.length], slots);
+document.getElementById("talkName").textContent = `${a.name}（${f?.name?? ""}${f? (f.bossId === actorId? "・長": "・幹部"): ""}）`;
+document.getElementById("talkKind").textContent = kindLabel;
+document.getElementById("talkLine").textContent = `「${line}」`;
+const box = document.getElementById("talkBox");
+box.hidden = false;
+box.scrollIntoView({ behavior:"smooth", block:"nearest"});
+}
+
 const AXES = [["wrath","怒"],["fear","恐"],["respect","敬"],["loyalty","忠"],["ambition","野"]];
 function bar(label, v){
 return `<div class="axis"><span>${label}</span><span>${v.toFixed(2)}</span></div><div class="bar"><i style="width:${Math.round(v*100)}%"></i></div>`;
@@ -549,8 +760,11 @@ return `<div class="card" style="border-left-color:${owner?.color?? "#f4b858"}">
 document.getElementById("factionList").innerHTML = Object.values(world.factions).map(f => {
 const boss = world.actors[f.bossId];
 const lts = f.lieutenantIds.map(id => { const a = world.actors[id]; return `${a.name}（忠${a.loyalty.toFixed(2)}／野${a.ambition.toFixed(2)}${a.giftedItem? "／譲渡済": ""}）`;}).join("、");
-return `<div class="card" style="border-left-color:${f.color}"><b>${f.name}</b> ― ${boss.name}（${world.display?.actorLabel?? ""}たちの長）${boss.giftedItem? ` ― 譲渡：${ITEM_NAMES[boss.itemId]?? boss.itemId}`: ""}${AXES.map(([k,ja]) => bar(ja, boss[k])).join("")}<div class="small">幹部：${lts}／構え：${f.stance}</div></div>`;
+const members = [boss, ...f.lieutenantIds.map(id => world.actors[id])];
+const talkBtns = members.map(m => `<button type="button" class="talkBtn" data-actor="${m.id}">${m.name}に話しかける</button>`).join("");
+return `<div class="card" style="border-left-color:${f.color}"><b>${f.name}</b> ― ${boss.name}（${world.display?.actorLabel?? ""}たちの長）${boss.giftedItem? ` ― 譲渡：${ITEM_NAMES[boss.itemId]?? boss.itemId}`: ""}${AXES.map(([k,ja]) => bar(ja, boss[k])).join("")}<div class="small">幹部：${lts}／構え：${f.stance}</div><div class="row" style="margin-top:8px">${talkBtns}</div></div>`;
 }).join("");
+document.querySelectorAll(".talkBtn").forEach(b => b.addEventListener("click", () => speakTo(b.dataset.actor)));
 document.getElementById("relationList").innerHTML = Object.entries(world.relations).map(([k,v]) => {
 const [a,b] = k.split(":");
 return `<div class="axis"><span>${fname(a)} ⇔ ${fname(b)}</span><span>${v.toFixed(2)}</span></div><div class="bar"><i style="width:${Math.round(v*100)}%"></i></div>`;
@@ -564,6 +778,7 @@ if (tv) t.value = tv; if (rv && rv!== t.value) r.value = rv; if (r.value === t.v
 }
 function doDay(action){
 const res = runTownDay(world, action);
+recordEvents([...(res.omens?? []), ...(res.log?? [])], res.day);
 const lines = [];
 for (const o of (res.omens?? [])) lines.push("" + lineFor(o));
 for (const ev of (res.log?? [])) lines.push(lineFor(ev));
@@ -583,13 +798,13 @@ function showTitle(){ document.getElementById("gameScreen").hidden = true; docum
 
 document.getElementById("btnStart").addEventListener("click", () => {
 if (hasSave() &&!confirm("保存された進行があります。最初から始めますか？")) return;
-world = createInitialWorld(CARTRIDGE); kawa = []; saveWorld(); showGame();
+world = createInitialWorld(CARTRIDGE); kawa = []; recent = {}; saveRecent(); saveWorld(); showGame();
 });
 document.getElementById("btnContinue").addEventListener("click", () => { world = loadWorld(); showGame();});
 document.getElementById("btnBack").addEventListener("click", showTitle);
 document.getElementById("btnReset").addEventListener("click", () => {
 if (!confirm("進行を消して最初から始めますか？")) return;
-world = createInitialWorld(CARTRIDGE); kawa = []; saveWorld(); render();
+world = createInitialWorld(CARTRIDGE); kawa = []; recent = {}; saveRecent(); saveWorld(); render();
 });
 document.getElementById("btnSfx").addEventListener("click", toggleSfx);
 document.getElementById("btnSfxTitle").addEventListener("click", toggleSfx);
