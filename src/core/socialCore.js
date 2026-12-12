@@ -1,6 +1,6 @@
 /**
  * src/core/socialCore.js
- * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.0 準拠）
+ * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.3 準拠）
  * DOM・描画ゼロの純粋 ES モジュール
  */
 
@@ -285,18 +285,24 @@ export function stepSocialWorld(world, events = [], rng = Math.random) {
   }
 
   // 2. 境界 control の緩やかな揺らぎと管轄反転
+  // 圧力モデル（仕様書 v1.3、2026-12-12 ユーザー決定「共通コアに入れる」）：
+  // 戦力差ドリフトへ、対抗勢力の圧力 -0.002/tick と rng による ±0.005 の
+  // 揺らぎを加える。圧力が支配を少しずつ緩めるため、control が 1.0 に
+  // 張り付いて街の動きが止まることがない。反転後は control 0.62 から
+  // 再出発し、境界の攻防に周期が生まれる。rng は runTownDay へ渡された
+  // ものをそのまま使い、同一シードでは再現可能（Math.random は使わない）。
   for (const room of world.rooms) {
     if (world.controlFrozen) continue;
     if (!room.rivalFactionId) continue;
     const ownerPower = world.factions[room.ownerFactionId]?.power ?? 1;
     const rivalPower = world.factions[room.rivalFactionId]?.power ?? 1;
-    const drift = clamp((ownerPower - rivalPower) * 0.04, -0.05, 0.05);
+    const drift = clamp((ownerPower - rivalPower) * 0.04 - 0.002 + (rng() * 2 - 1) * 0.005, -0.05, 0.05);
     room.control = clamp(room.control + drift, 0, 1);
     if (room.control < 0.5) {
       const prev = room.ownerFactionId;
       room.ownerFactionId = room.rivalFactionId;
       room.rivalFactionId = prev;
-      room.control = 1 - room.control;
+      room.control = 0.62;
       log.push({
         kind: 'FLIP',
         roomId: room.id,
