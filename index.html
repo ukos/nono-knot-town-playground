@@ -47,7 +47,10 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .sfxBtn{width:auto;flex:none;padding:6px 10px;font-size:.8rem;margin:0}
 .relCap{font-size:.85rem;color:var(--gold);margin:8px 0 4px}
 .row2{display:flex;gap:8px;margin-top:10px}
-.row2>button{flex:1;margin:0}
+.row2>button{flex:1;margin:0;padding:7px 10px;font-size:.85rem;text-align:center}
+.selRow{display:flex;gap:8px}
+.selCol{flex:1;min-width:0}
+.selCol select{margin:0 0 8px}
 .row3{display:flex;gap:8px}
 .row3>button{flex:1;margin:0 0 8px;padding-left:4px;padding-right:4px;text-align:center}
 .obsBtn{width:auto;padding:7px 12px;font-size:.85rem;margin:0}
@@ -87,7 +90,7 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 </div>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.8.0</p>
+<p class="ver">KNOT TOWN v0.8.1</p>
 </div>
 
 <div id="gameScreen" hidden>
@@ -113,10 +116,16 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 
 <section class="ga-act">
 <h2>今日の1手（昼に1回だけ）</h2>
+<div class="selRow">
+<div class="selCol">
 <div class="axis"><span>対象の勢力</span></div>
 <select id="selTarget"></select>
+</div>
+<div class="selCol">
 <div class="axis"><span>相手の勢力（仲介のとき）</span></div>
 <select id="selRival"></select>
+</div>
+</div>
 <div class="row3">
 <button id="btnRumor" class="primary" type="button">噂を流す</button>
 <button id="btnMediate" type="button">仲介する</button>
