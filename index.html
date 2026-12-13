@@ -108,7 +108,7 @@ body{padding-left:48px;padding-right:48px}
 <button type="button" class="cartBtn" data-cart="koutou_six_lights_v01"><span class="tile"><img src="assets/cards/card-kabukicho.jpg" alt=""></span><span class="clabel"><span class="cname">紅灯町・六つの灯</span><span class="cmeta"></span></span></button>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.10.1</p>
+<p class="ver">KNOT TOWN v0.11.0</p>
 </div>
 </div>
 
@@ -184,7 +184,7 @@ body{padding-left:48px;padding-right:48px}
 "use strict";
 /**
  * src/core/socialCore.js
- * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.6 準拠）
+ * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.7 準拠）
  * DOM・描画ゼロの純粋 ES モジュール
  *
  * パラメータ化（仕様書 v1.6、2026-12-13 ユーザー決定）：勢力の数は固定
@@ -195,6 +195,14 @@ body{padding-left:48px;padding-right:48px}
  * 全勢力を走査して決まる。勢力あたりの構成（長1名＋幹部2名）はデータ
  * 側の作法として現行どおり。既存の3勢力カートリッジとは実測互換
  * （review/core-generalization-v160-measurement-2026-12-13.md）。
+ *
+ * 軽量AI推論（仕様書 v1.7、2026-12-13 ユーザー命令）：判断のうち drift
+ * の補正係数と裏切りの行き先スコアを、非言語・ブラウザ内軽量AI推論の
+ * 作法による小型 MLP（手作業の疎な重み・勾配学習なし）へ置き換えた。
+ * 重みは固定データとしてコア内に同梱し、引き金の閾値・浸食量・挑戦の
+ * 決着などの外形判断はルールのまま残す。推論の出力はルール側のクラ
+ * ンプを安全弁として必ず現行の範囲へ収める。実測と監査の記録は
+ * review/core-mlp-v170-measurement-2026-12-13.md。
  */
 
 const SAVE_KEY = 'bakumatsu_port_v01_save';
@@ -407,6 +415,154 @@ const CARTRIDGE = {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// ===== 軽量AI推論層（仕様書 v1.7） =====
+// 非言語・ブラウザ内軽量AI推論（nonlinguistic-ai-inference-memo）の
+// 作法に従い、判断のうち次の2点を素の JavaScript の小型 MLP へ置き
+// 換えた：(1) drift の補正係数、(2) 裏切りの行き先スコア。重みは
+// 固定データとして本節に同梱し、両タイトルで同一のものを使う（カー
+// トリッジでは差し替えない）。重みは手作業の疎な対応付けで設定し、
+// 勾配学習は行わない。推論は状態を持たない純関数であり、セーブの
+// スナップショット形式には影響しない。
+//
+// drift ネットの出力段は2段構成である。主経路が戦力均衡から決定項
+// の素を出し、補助経路（両側の勢い・支配の根付き・風土）が「街の
+// 安定度」として補正係数 1 - 0.30 * firmness ∈ [0.70, 1.30] を作り、
+// 素へ乗じる。補正係数は常時正のため、決定項の符号は主経路とルー
+// ル側固定項（対抗圧 -0.002）だけで決まる。とりわけ戦力均衡が 0 の
+// 境界では決定項は必ず負となり（支配は必ず緩む）、v1.3 以来の
+// 「control が張り付いて街が止まらない」性質を、推論側の重み付け
+// では構造的に壊せない。これが本層の安全弁の要であり、加えて出力
+// はルール側のクランプ [-0.05, 0.05] で必ず現行の範囲へ収める。
+// 入力空間のサンプリング監査で、極端値でも出力が有限値に収まり、
+// 主特徴に対して単調であることを確認済み
+// （review/core-mlp-v170-audit-2026-12-13.md）。
+
+const INFERENCE_WEIGHTS = {
+  // drift 補正ネット：入力8 → 隠れ4（tanh）→ 主経路＋補正係数
+  // 入力ベクトル（全て [-1, 1] に正規化）：
+  //   [0] 戦力均衡 clamp((ownerPower - rivalPower) / 0.15, -1, 1)
+  //   [1] 支配の根付き (control - 0.5) * 2
+  //   [2] 所有側の勢い 保有シェア * 2 - 1
+  //   [3] 対抗側の勢い 保有シェア * 2 - 1
+  //   [4] 所有側の長の wrath * 2 - 1
+  //   [5] 所有側の長の fear * 2 - 1
+  //   [6] 両勢力の関係 (relation ?? 0.4) * 2 - 1
+  //   [7] 所有側の結束 幹部の loyalty 平均 * 2 - 1
+  // 隠れユニットは MAGI topos と同じ疎ペア方式（1ユニットにつき
+  // 非ゼロは主特徴1つと補助特徴1つまで）で人手で対応付けた。
+  //   隠れ0＝主経路（戦力均衡のみ）
+  //   隠れ1..3＝安定度（勢いの差／根付き＋結束／関係と長の気分）
+  drift: {
+    w1: [
+      [0.60, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],     // 主経路：戦力均衡
+      [0.0, 0.0, 0.50, -0.50, 0.0, 0.0, 0.0, 0.0],   // 安定度：両側の勢いの差
+      [0.0, 0.50, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35],    // 安定度：根付き＋結束
+      [0.0, 0.0, 0.0, 0.0, 0.25, -0.40, 0.45, 0.0],  // 安定度：関係と長の気分
+    ],
+    b1: [0, 0, 0, 0],
+    wMain: 0.010,          // 主経路の出力重み（戦力差への応答は旧式 0.04 係数と同傾き）
+    firm: [0.40, 0.35, 0.25], // 安定度の重み（隠れ1..3 へ。合計 1.0）
+    firmGain: 0.30,        // 補正係数 = 1 - firmGain * 安定度 ∈ [0.70, 1.30]
+    pressureBias: -0.002,  // 対抗圧：v1.3 圧力モデルから引き継ぐルール側固定項
+  },
+  // 寝返り先スコアネット：入力6 → 隠れ3（tanh）→ 出力1（線形）
+  // 入力ベクトル（候補勢力 g ごとに算出、全て [-1, 1]）：
+  //   [0] 領地の誘引 (保有数(g) - 保有数(自勢力)) / 全境界数 * 2
+  //   [1] 戦力の誘引 clamp((power(g) - power(自勢力)) / 0.15, -1, 1)
+  //   [2] 縁 (relation(自勢力, g) ?? 0.4) * 2 - 1
+  //   [3] 行き先の穏やかさ -(行き先の長の wrath * 2 - 1)
+  //   [4] 本人の野心 ambition * 2 - 1
+  //   [5] 行き先の勢い 保有シェア(g) * 2 - 1
+  defection: {
+    w1: [
+      [0.90, 0.0, 0.0, 0.0, 0.0, 0.50],  // 覇権：領地差＋勢い
+      [0.0, 0.70, 0.40, 0.0, 0.0, 0.0],  // 実利：戦力差＋縁
+      [0.0, 0.0, 0.0, 0.50, 0.30, 0.0],  // 風土：穏やかさ＋本人の野心
+    ],
+    b1: [0, 0, 0],
+    w2: [1.1, 0.8, 0.5],
+  },
+};
+
+function mlpHidden(net, x) {
+  return net.w1.map((row, i) => {
+    let s = net.b1[i];
+    for (let j = 0; j < x.length; j++) s += row[j] * x[j];
+    return Math.tanh(s);
+  });
+}
+
+function mlpOutput(net, x) {
+  const hidden = mlpHidden(net, x);
+  let out = 0;
+  for (let i = 0; i < hidden.length; i++) out += net.w2[i] * hidden[i];
+  return out;
+}
+
+function relationCentered(world, fidA, fidB) {
+  const key = [fidA, fidB].sort().join(':');
+  return (world.relations?.[key] ?? 0.4) * 2 - 1;
+}
+
+function roomShare(world, fid) {
+  const total = Math.max(1, world.rooms.length);
+  return world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0) / total;
+}
+
+// drift ネットの純関数部：正規化済み特徴ベクトル → 決定項。
+// (主経路の素) × (補正係数) の2段構成で、補正係数は常時正。
+function inferDriftFromFeatures(x) {
+  const net = INFERENCE_WEIGHTS.drift;
+  const h = mlpHidden(net, x);
+  const firmness = net.firm[0] * h[1] + net.firm[1] * h[2] + net.firm[2] * h[3];
+  const correction = 1 - net.firmGain * firmness;
+  return (net.wMain * h[0] + net.pressureBias) * correction;
+}
+
+// 寝返り先スコアネットの純関数部：正規化済み特徴ベクトル → スコア。
+function inferDefectionFromFeatures(x) {
+  return mlpOutput(INFERENCE_WEIGHTS.defection, x);
+}
+
+// drift の決定項：境界1件の状態ベクトルを作って推論する。rng の
+// 揺らぎと安全弁クランプは呼び出し側（stepSocialWorld）が担う。
+function inferDriftCorrection(world, room) {
+  const owner = world.factions[room.ownerFactionId];
+  const rival = world.factions[room.rivalFactionId];
+  const boss = world.actors[owner?.bossId] ?? {};
+  const lts = (owner?.lieutenantIds ?? []).map((id) => world.actors[id]).filter(Boolean);
+  const cohesion = lts.length ? lts.reduce((s, a) => s + (a.loyalty ?? 0), 0) / lts.length : 0.5;
+  const x = [
+    clamp(((owner?.power ?? 1) - (rival?.power ?? 1)) / 0.15, -1, 1),
+    ((room.control ?? 0.5) - 0.5) * 2,
+    roomShare(world, room.ownerFactionId) * 2 - 1,
+    roomShare(world, room.rivalFactionId) * 2 - 1,
+    (boss.wrath ?? 0) * 2 - 1,
+    (boss.fear ?? 0) * 2 - 1,
+    relationCentered(world, room.ownerFactionId, room.rivalFactionId),
+    cohesion * 2 - 1,
+  ];
+  return inferDriftFromFeatures(x);
+}
+
+// 寝返り先のスコア：候補勢力1つぶんの状態ベクトルを作って推論する。
+// 候補の資格（自勢力より保有境界が多いこと）と寝返りの確率 0.40 は
+// ルール側に残し、ここは順位付けだけを担う。
+function inferDefectionScore(world, fromFaction, rebel, candidate) {
+  const total = Math.max(1, world.rooms.length);
+  const count = (fid) => world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0);
+  const gBoss = world.actors[candidate.bossId] ?? {};
+  const x = [
+    clamp(((count(candidate.id) - count(fromFaction.id)) / total) * 2, -1, 1),
+    clamp((candidate.power - fromFaction.power) / 0.15, -1, 1),
+    relationCentered(world, fromFaction.id, candidate.id),
+    -((gBoss.wrath ?? 0) * 2 - 1),
+    (rebel.ambition ?? 0) * 2 - 1,
+    roomShare(world, candidate.id) * 2 - 1,
+  ];
+  return inferDefectionFromFeatures(x);
+}
+
 function createInitialWorld(cartridge = CARTRIDGE) {
   return JSON.parse(JSON.stringify(cartridge));
 }
@@ -478,18 +634,18 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
   }
 
   // 2. 境界 control の緩やかな揺らぎと管轄反転
-  // 圧力モデル（仕様書 v1.3、2026-12-12 ユーザー決定「共通コアに入れる」）：
-  // 戦力差ドリフトへ、対抗勢力の圧力 -0.002/tick と rng による ±0.005 の
-  // 揺らぎを加える。圧力が支配を少しずつ緩めるため、control が 1.0 に
-  // 張り付いて街の動きが止まることがない。反転後は control 0.62 から
-  // 再出発し、境界の攻防に周期が生まれる。rng は runTownDay へ渡された
-  // ものをそのまま使い、同一シードでは再現可能（Math.random は使わない）。
+  // 推論モデル（仕様書 v1.7）：drift の決定項は推論層 inferDriftCorrection
+  // が境界ごとの状態ベクトル（戦力均衡・支配の根付き・両側の勢い・長の
+  // 感情・関係・結束）から出す。v1.3 圧力モデルの対抗圧 -0.002 は推論層
+  // 内のルール側固定項として引き継ぎ、rng の揺らぎ ±0.005 と安全弁
+  // [-0.05, 0.05] は従来どおり。支配が緩む性質と、反転後 control 0.62
+  // から再出発して攻防に周期が生まれる性質は変わらない。rng は
+  // runTownDay へ渡されたものをそのまま使い、同一シードでは再現可能
+  // （Math.random は使わない）。
   for (const room of world.rooms) {
     if (world.controlFrozen) continue;
     if (!room.rivalFactionId) continue;
-    const ownerPower = world.factions[room.ownerFactionId]?.power ?? 1;
-    const rivalPower = world.factions[room.rivalFactionId]?.power ?? 1;
-    const drift = clamp((ownerPower - rivalPower) * 0.04 - 0.002 + (rng() * 2 - 1) * 0.005, -0.05, 0.05);
+    const drift = clamp(inferDriftCorrection(world, room) + (rng() * 2 - 1) * 0.005, -0.05, 0.05);
     room.control = clamp(room.control + drift, 0, 1);
     if (room.control < 0.5) {
       const prev = room.ownerFactionId;
@@ -562,7 +718,16 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
       .sort((a, b) => ownedCount(b.id) - ownedCount(a.id) || b.power - a.power);
     if (stronger.length && rng() < 0.40) {
       // 寝返り：幹部が敵対勢力の幹部枠へ移る。元の勢力は幹部を1人失う。
-      const target = stronger[0];
+      // 行き先は推論層 inferDefectionScore（仕様書 v1.7）が候補ごとに
+      // スコア付けして選ぶ。同点の場合は従来規則（保有境界の多い順、
+      // 同数なら power の高い順）の先頭を保つよう、ソート済みの候補を
+      // 走査して最大スコアの最初のものを採る。
+      let target = stronger[0];
+      let targetScore = -Infinity;
+      for (const g of stronger) {
+        const s = inferDefectionScore(world, f, rebel, g);
+        if (s > targetScore) { target = g; targetScore = s; }
+      }
       f.lieutenantIds = f.lieutenantIds.filter((id) => id !== rebelId);
       target.lieutenantIds = [...target.lieutenantIds, rebelId];
       rebel.loyalty = 0.55;
