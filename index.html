@@ -105,7 +105,7 @@ body{padding-left:48px;padding-right:48px}
 <button type="button" class="cartBtn" data-cart="sengoku_port_v01"><span class="tile"><img src="assets/cards/card-sengoku.jpg" alt=""></span><span class="clabel"><span class="cname">戦国・霧潮の自由湊</span><span class="cmeta"></span></span></button>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.8.7</p>
+<p class="ver">KNOT TOWN v0.8.8</p>
 </div>
 </div>
 
@@ -978,7 +978,14 @@ document.querySelectorAll(".cartBtn").forEach(b => b.addEventListener("click", (
    （ボタンだけが見える）、ボタンのタップで直下に開く。項目を選んでも閉じない。 */
 let cartPanelOpen = false;
 function paintCartPanel(){ document.getElementById("cartPanel").classList.toggle("open", cartPanelOpen);}
-document.getElementById("btnCart").addEventListener("click", () => { cartPanelOpen =!cartPanelOpen; paintCartPanel();});
+/* 開いたときだけ、一覧の窓全体が画面に収まるよう必要分だけページを寄せる（v0.8.8）。
+   既に全体が見えている場合は何もしない。閉じる操作からは呼ばない。 */
+function nudgeCartPanelIntoView(){
+const r = document.getElementById("cartPanel").getBoundingClientRect();
+const over = r.bottom - window.innerHeight;
+if (over > 0) window.scrollBy({ top: over + 12, behavior: "smooth" });
+}
+document.getElementById("btnCart").addEventListener("click", () => { cartPanelOpen =!cartPanelOpen; paintCartPanel(); if (cartPanelOpen) setTimeout(nudgeCartPanelIntoView, 420);});
 document.getElementById("btnStart").addEventListener("click", () => {
 if (hasSave() &&!confirm("保存された進行があります。最初から始めますか？")) return;
 world = createInitialWorld(CART.data); kawa = []; recent = {}; saveRecent(); saveWorld(); showGame();
