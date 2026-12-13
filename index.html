@@ -34,12 +34,13 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 #titleScreen img.logo{width:88%;max-width:460px;border:1px solid #fff;border-radius:6px}
 .mission{font-size:.95rem;line-height:1.9;margin:10px 4px;text-align:left}
 .cartBox{border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 12px;text-align:left;background:var(--panel)}
-.cartBtn{display:flex;align-items:center;gap:12px;padding:10px}
-.cartBtn img{width:112px;height:63px;object-fit:cover;border-radius:6px;border:1px solid var(--line);flex:none}
-.cartBtn .cname{white-space:normal;line-height:1.45}
-.cartBtn .cbadge{display:none;background:var(--gold);color:#141b31;font-size:.72rem;font-weight:700;border-radius:4px;padding:2px 6px;margin-left:8px;white-space:nowrap}
-.cartBtn.selected{background:#2a3a66;border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);font-weight:700}
-.cartBtn.selected .cbadge{display:inline-block}
+.cartBtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:rgba(238,241,248,.05);border:1px solid rgba(244,184,88,.30);border-radius:6px;padding:9px 10px;margin:8px 0 0}
+.cartBtn .tile{position:relative;width:60px;height:60px;flex:none;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#0d1730}
+.cartBtn .tile img{width:100%;height:100%;object-fit:cover;display:block}
+.cartBtn .clabel{white-space:normal;min-width:0}
+.cartBtn .cname{display:block;font-size:16px;line-height:1.4;white-space:normal}
+.cartBtn .cmeta{display:block;font-size:12.5px;color:var(--muted);white-space:normal}
+.cartBtn.selected{border-color:var(--gold);background:rgba(244,184,88,.13)}
 .ver{text-align:center;color:var(--muted);font-size:.75rem}
 #gameScreen{display:flex;flex-direction:column;gap:12px}
 .topBar{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
@@ -62,7 +63,9 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .ga-act{order:3}
 .ga-room{order:4}
 .ga-fac{order:5}
+.ga-nav{order:6;margin-top:0}
 @media (orientation:landscape) and (min-width:760px){
+body{padding-left:30px;padding-right:30px}
 .wrap{max-width:1120px}
 #titleScreen{max-width:560px;margin-left:auto;margin-right:auto;width:100%}
 #gameScreen{display:grid;grid-template-columns:1fr 1fr;align-items:start}
@@ -83,16 +86,16 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 <button id="btnSfxTitle" type="button">効果音：ON</button>
 </div>
 <div class="cartBox">
-<div class="axis"><span>カートリッジ</span></div>
+<div class="axis"><span>シナリオ</span></div>
 <div class="row">
-<button type="button" class="cartBtn" data-cart="bakumatsu_port_v01"><img src="assets/cards/card-bakumatsu.jpg" alt=""><span class="cname">幕末・霧の湊</span><span class="cbadge">選択中</span></button>
-<button type="button" class="cartBtn" data-cart="ancient_china_riverport_v01"><img src="assets/cards/card-ancient-china.jpg" alt=""><span class="cname">霧河の津・交差する舟影</span><span class="cbadge">選択中</span></button>
-<button type="button" class="cartBtn" data-cart="near_future_cyberport_v01"><img src="assets/cards/card-cyberpunk.jpg" alt=""><span class="cname">霧港ネオン・交錯する航跡</span><span class="cbadge">選択中</span></button>
-<button type="button" class="cartBtn" data-cart="sengoku_port_v01" style="margin:0"><img src="assets/cards/card-sengoku.jpg" alt=""><span class="cname">戦国・霧潮の自由湊</span><span class="cbadge">選択中</span></button>
+<button type="button" class="cartBtn" data-cart="bakumatsu_port_v01"><span class="tile"><img src="assets/cards/card-bakumatsu.jpg" alt=""></span><span class="clabel"><span class="cname">幕末・霧の湊</span><span class="cmeta"></span></span></button>
+<button type="button" class="cartBtn" data-cart="ancient_china_riverport_v01"><span class="tile"><img src="assets/cards/card-ancient-china.jpg" alt=""></span><span class="clabel"><span class="cname">霧河の津・交差する舟影</span><span class="cmeta"></span></span></button>
+<button type="button" class="cartBtn" data-cart="near_future_cyberport_v01"><span class="tile"><img src="assets/cards/card-cyberpunk.jpg" alt=""></span><span class="clabel"><span class="cname">霧港ネオン・交錯する航跡</span><span class="cmeta"></span></span></button>
+<button type="button" class="cartBtn" data-cart="sengoku_port_v01"><span class="tile"><img src="assets/cards/card-sengoku.jpg" alt=""></span><span class="clabel"><span class="cname">戦国・霧潮の自由湊</span><span class="cmeta"></span></span></button>
 </div>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.8.1</p>
+<p class="ver">KNOT TOWN v0.8.2</p>
 </div>
 
 <div id="gameScreen" hidden>
@@ -104,10 +107,6 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 </div>
 <div class="relCap">勢力のあいだ</div>
 <div id="relationList"></div>
-<div class="row2">
-<button id="btnBack" type="button">タイトルへ戻る</button>
-<button id="btnReset" type="button">最初からやり直す</button>
-</div>
 </section>
 
 <section class="ga-act">
@@ -158,6 +157,11 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 </section>
 </div>
 </section>
+
+<div class="row2 ga-nav">
+<button id="btnBack" type="button">タイトルへ戻る</button>
+<button id="btnReset" type="button">最初からやり直す</button>
+</div>
 </div>
 </div>
 
@@ -940,6 +944,8 @@ const on = b.dataset.cart === cartId;
 b.classList.toggle("selected", on);
 const nm = b.querySelector(".cname");
 if (nm) nm.textContent = CARTRIDGES[b.dataset.cart].data.display.title;
+const mt = b.querySelector(".cmeta");
+if (mt) mt.textContent = on? "選択中": "";
 });
 document.getElementById("titleNote").textContent = `進行はこの端末に自動で保存されます。選択中のカートリッジは「${CART.data.display.title}」です。`;
 document.getElementById("btnContinue").disabled =!hasSave();
