@@ -46,7 +46,11 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .topBar{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .topBar h2{margin:0;flex:1}
 .sfxBtn{width:auto;flex:none;padding:6px 10px;font-size:.8rem;margin:0}
-.relCap{font-size:.85rem;color:var(--gold);margin:8px 0 4px}
+.relCap{font-size:.85rem;color:var(--gold);margin:5px 0 3px}
+.ga-top{padding-top:9px;padding-bottom:8px}
+#relationList .bar{margin:2px 0 5px}
+.tPane{display:contents}
+.cartList{max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 .row2{display:flex;gap:8px;margin-top:10px}
 .row2>button{flex:1;margin:0;padding:7px 10px;font-size:.85rem;text-align:center}
 .selRow{display:flex;gap:8px}
@@ -65,9 +69,12 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .ga-fac{order:5}
 .ga-nav{order:6;margin-top:0}
 @media (orientation:landscape) and (min-width:760px){
-body{padding-left:30px;padding-right:30px}
+body{padding-left:48px;padding-right:48px}
 .wrap{max-width:1120px}
-#titleScreen{max-width:560px;margin-left:auto;margin-right:auto;width:100%}
+#titleScreen{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;text-align:left;width:100%}
+.tPane{display:block}
+.tPaneL{text-align:center}
+#titleScreen img.logo{width:100%}
 #gameScreen{display:grid;grid-template-columns:1fr 1fr;align-items:start}
 .pane{display:flex;flex-direction:column;gap:12px}
 }
@@ -78,7 +85,10 @@ body{padding-left:30px;padding-right:30px}
 <div class="wrap">
 
 <div id="titleScreen">
+<div class="tPane tPaneL">
 <img class="logo" src="knot-town-logo.jpg" alt="KNOT TOWN — Where AI Lives">
+</div>
+<div class="tPane tPaneR">
 <p class="mission">住人は指示を待ちません。結び、ほどけ、裏切る街へ、1日に1手だけ触れてください。</p>
 <div class="row">
 <button id="btnStart" class="primary" type="button">はじめる</button>
@@ -87,7 +97,7 @@ body{padding-left:30px;padding-right:30px}
 </div>
 <div class="cartBox">
 <div class="axis"><span>シナリオ</span></div>
-<div class="row">
+<div class="cartList">
 <button type="button" class="cartBtn" data-cart="bakumatsu_port_v01"><span class="tile"><img src="assets/cards/card-bakumatsu.jpg" alt=""></span><span class="clabel"><span class="cname">幕末・霧の湊</span><span class="cmeta"></span></span></button>
 <button type="button" class="cartBtn" data-cart="ancient_china_riverport_v01"><span class="tile"><img src="assets/cards/card-ancient-china.jpg" alt=""></span><span class="clabel"><span class="cname">霧河の津・交差する舟影</span><span class="cmeta"></span></span></button>
 <button type="button" class="cartBtn" data-cart="near_future_cyberport_v01"><span class="tile"><img src="assets/cards/card-cyberpunk.jpg" alt=""></span><span class="clabel"><span class="cname">霧港ネオン・交錯する航跡</span><span class="cmeta"></span></span></button>
@@ -95,7 +105,8 @@ body{padding-left:30px;padding-right:30px}
 </div>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.8.2</p>
+<p class="ver">KNOT TOWN v0.8.3</p>
+</div>
 </div>
 
 <div id="gameScreen" hidden>
