@@ -108,7 +108,7 @@ body{padding-left:48px;padding-right:48px}
 <button type="button" class="cartBtn" data-cart="koutou_six_lights_v01"><span class="tile"><img src="assets/cards/card-kabukicho.jpg" alt=""></span><span class="clabel"><span class="cname">紅灯町・六つの灯</span><span class="cmeta"></span></span></button>
 </div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.11.0</p>
+<p class="ver">KNOT TOWN v0.12.0</p>
 </div>
 </div>
 
@@ -184,7 +184,7 @@ body{padding-left:48px;padding-right:48px}
 "use strict";
 /**
  * src/core/socialCore.js
- * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.7 準拠）
+ * ④ KNOT TOWN / ⑤ BORDER BLADE 共通コア（統合仕様書 v1.8 準拠）
  * DOM・描画ゼロの純粋 ES モジュール
  *
  * パラメータ化（仕様書 v1.6、2026-12-13 ユーザー決定）：勢力の数は固定
@@ -203,215 +203,89 @@ body{padding-left:48px;padding-right:48px}
  * 決着などの外形判断はルールのまま残す。推論の出力はルール側のクラ
  * ンプを安全弁として必ず現行の範囲へ収める。実測と監査の記録は
  * review/core-mlp-v170-measurement-2026-12-13.md。
+ *
+ * フックと追加機能（仕様書 v1.8、2026-12-13 ユーザー発注書
+ * knot-town-core-hooks-order-2026-12-13.md）：プラグイン式フック
+ * （A-1〜A-6）、関係値の判断への使用と同盟（B-1）、弱体判定の
+ * aiProfile 化（B-2）、対抗勢力の動的付け替え（B-3）、人物間
+ * affinity（B-4）、幕末固定値の切り離し（C-1）、出来事ごとの必須
+ * スロット保証と BETRAYAL_DEFEATED の独立（C-2）、全境界喪失勢力
+ * の扱い（C-3）、判断確率の内部ログ（D-1）、実測用関数（D-2）を
+ * 追加した。プラグインを渡さず、新しいデータ項目を持たない既存
+ * カートリッジでは、従来（v1.7）と同一の判断になる。実測は
+ * review/core-hooks-v180-measurement-2026-12-13.md。
  */
 
-const SAVE_KEY = 'bakumatsu_port_v01_save';
+const CURRENT_SCHEMA_VERSION = 2;
 
-const CARTRIDGE = {
-  "actors": {
-    "enomoto_h": {
-      "ambition": 0.74,
-      "fear": 0.15,
-      "giftedItem": false,
-      "id": "enomoto_h",
-      "itemId": "blade_wave",
-      "loyalty": 0.34,
-      "name": "榎本 隼人",
-      "respect": 0.35,
-      "wrath": 0.15
-    },
-    "graham": {
-      "ambition": 0.62,
-      "fear": 0.2,
-      "giftedItem": false,
-      "id": "graham",
-      "itemId": "coil_spring",
-      "loyalty": 0.52,
-      "name": "グレアム技師",
-      "respect": 0.25,
-      "wrath": 0.2
-    },
-    "ito_s": {
-      "ambition": 0.48,
-      "fear": 0.25,
-      "giftedItem": false,
-      "id": "ito_s",
-      "itemId": "seal_cipher",
-      "loyalty": 0.72,
-      "name": "伊藤 静",
-      "respect": 0.35,
-      "wrath": 0.1
-    },
-    "katsura_m": {
-      "ambition": 0.55,
-      "fear": 0.2,
-      "giftedItem": false,
-      "id": "katsura_m",
-      "itemId": "key_floodgate",
-      "loyalty": 1.0,
-      "name": "桂 宗一郎",
-      "respect": 0.3,
-      "wrath": 0.15
-    },
-    "kuroda": {
-      "ambition": 0.45,
-      "fear": 0.1,
-      "giftedItem": false,
-      "id": "kuroda",
-      "itemId": "pass_iron",
-      "loyalty": 1.0,
-      "name": "黒田 鉄斎",
-      "respect": 0.2,
-      "wrath": 0.25
-    },
-    "saito_r": {
-      "ambition": 0.28,
-      "fear": 0.1,
-      "giftedItem": false,
-      "id": "saito_r",
-      "itemId": "sheath_cold",
-      "loyalty": 0.84,
-      "name": "斉藤 律",
-      "respect": 0.3,
-      "wrath": 0.15
-    },
-    "serizawa_k": {
-      "ambition": 0.76,
-      "fear": 0.05,
-      "giftedItem": false,
-      "id": "serizawa_k",
-      "itemId": "hook_lantern",
-      "loyalty": 0.38,
-      "name": "芹沢 源吾",
-      "respect": 0.15,
-      "wrath": 0.35
-    },
-    "takasugi_j": {
-      "ambition": 0.8,
-      "fear": 0.05,
-      "giftedItem": false,
-      "id": "takasugi_j",
-      "itemId": "boots_salt",
-      "loyalty": 0.44,
-      "name": "高杉 甚内",
-      "respect": 0.25,
-      "wrath": 0.3
-    },
-    "vane": {
-      "ambition": 0.7,
-      "fear": 0.3,
-      "giftedItem": false,
-      "id": "vane",
-      "itemId": "lens_prism",
-      "loyalty": 1.0,
-      "name": "ヴェイン商館長",
-      "respect": 0.15,
-      "wrath": 0.1
+// セーブキーは cartridgeId から作る（C-1）。既存カートリッジでは
+// 従来の固定キー（"<cartridgeId>_save"）と一致する。
+function saveKeyFor(cartridgeId) {
+  return `${cartridgeId}_save`;
+}
+
+// シード付き乱数（D-2）。画面側と実測で同じものを使う。
+function createSeededRng(seed = 1) {
+  let s = seed | 0;
+  return function () {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// 旧セーブのログ項目の読み替え（A-6 の一部）。挑戦敗北は v1.8 から
+// 独立種別 BETRAYAL_DEFEATED になったため、旧形式の
+// { kind: 'BETRAYAL', form: 'challenge_failed' } を読み替える。
+// 瓦版など world 本体の外にログを保存するラッパーからも使う。
+function upgradeLogEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  if (entry.kind === 'BETRAYAL' && entry.form === 'challenge_failed') {
+    const { form, ...rest } = entry;
+    return { ...rest, kind: 'BETRAYAL_DEFEATED' };
+  }
+  return entry;
+}
+
+// コア組み込みの移行（A-6）。版は schemaVersion で管理し、未設定の
+// セーブは版1（v1.7 以前）として扱う。プラグインの migrations は
+// 同じ版番号に対してコアの移行の後に登録順で適用される。
+const CORE_MIGRATIONS = {
+  1: (save) => {
+    // 関係値の旧スケール（-1〜+1）で書かれたセーブの換算（v0.10.1
+    // でラッパー側に入れた migrateRelationScale と同じ換算）。
+    if (save.relations && Object.values(save.relations).some((v) => typeof v === 'number' && v < 0)) {
+      for (const k of Object.keys(save.relations)) {
+        save.relations[k] = Math.round(((save.relations[k] + 1) / 2) * 1000) / 1000;
+      }
     }
+    if (Array.isArray(save.kawa)) save.kawa = save.kawa.map(upgradeLogEntry);
+    if (Array.isArray(save.log)) save.log = save.log.map(upgradeLogEntry);
+    if (!save.alliances || typeof save.alliances !== 'object') save.alliances = {};
+    if (!save.affinity || typeof save.affinity !== 'object') save.affinity = {};
+    if (!Array.isArray(save.decisionLog)) save.decisionLog = [];
+    save.schemaVersion = 2;
+    return save;
   },
-  "aiProfile": {
-    "adaptationCap": {
-      "boss": 0.72,
-      "grunt": 0.25,
-      "lieutenant": 0.5
-    },
-    "coupCooldownTicks": 12,
-    "coupProbability": 0.18
-  },
-  "cartridgeId": "bakumatsu_port_v01",
-  "display": {
-    "actorLabel": "浪人",
-    "currencyLabel": "両",
-    "title": "幕末・霧の湊"
-  },
-  "era": "bakumatsu",
-  "factions": {
-    "choshu_guild": {
-      "bossId": "katsura_m",
-      "color": "#8c3b32",
-      "coupCooldown": 0,
-      "id": "choshu_guild",
-      "lieutenantIds": [
-        "takasugi_j",
-        "ito_s"
-      ],
-      "name": "長州廻船組",
-      "power": 1.0,
-      "stance": "GUARD"
-    },
-    "kurofune_syndicate": {
-      "bossId": "vane",
-      "color": "#4f5a46",
-      "coupCooldown": 0,
-      "id": "kurofune_syndicate",
-      "lieutenantIds": [
-        "graham",
-        "enomoto_h"
-      ],
-      "name": "黒船商館",
-      "power": 1.05,
-      "stance": "GUARD"
-    },
-    "shinsengai": {
-      "bossId": "kuroda",
-      "color": "#2f5d7c",
-      "coupCooldown": 0,
-      "id": "shinsengai",
-      "lieutenantIds": [
-        "serizawa_k",
-        "saito_r"
-      ],
-      "name": "新撰会",
-      "power": 1.15,
-      "stance": "GUARD"
-    }
-  },
-  "relations": {
-    "choshu_guild:kurofune_syndicate": 0.52,
-    "choshu_guild:shinsengai": 0.22,
-    "kurofune_syndicate:shinsengai": 0.46
-  },
-  "rooms": [
-    {
-      "control": 0.68,
-      "id": "north_gate",
-      "ownerFactionId": "shinsengai",
-      "place": "北の番所",
-      "rivalFactionId": "choshu_guild"
-    },
-    {
-      "control": 0.58,
-      "id": "wharf_west",
-      "ownerFactionId": "choshu_guild",
-      "place": "西波止場",
-      "rivalFactionId": "kurofune_syndicate"
-    },
-    {
-      "control": 0.54,
-      "id": "canal_lock",
-      "ownerFactionId": "choshu_guild",
-      "place": "運河の水門",
-      "rivalFactionId": "shinsengai"
-    },
-    {
-      "control": 0.62,
-      "id": "concession",
-      "ownerFactionId": "kurofune_syndicate",
-      "place": "居留地石橋",
-      "rivalFactionId": "shinsengai"
-    }
-  ],
-  "templates": {
-    "BETRAYAL": "{boss}が劣勢の{oldAlly}から手を引き、{newAlly}の荷揚げを黙認した。",
-    "BOSS_HIDE": "{area}の{boss}は{place}の奥蔵へ引き、{lieutenant}に木戸を閉じさせた。",
-    "BOSS_WRATH": "{area}の{boss}が刀の鯉口を切る。「{actor}の峰打ち、次は{place}で受けて立つ」",
-    "COUP": "夜半の政変。{lieutenant}が{boss}を退け、{area}の印章を奪った。",
-    "MEDIATED": "{factionA}と{factionB}の使いが茶屋で顔を合わせ、今宵の抜刀を見送った。",
-    "OMEN_COUP": "{area}の詰所で{lieutenant}が{boss}の采配に眉をひそめた。",
-    "PEACE_GIFT": "{area}の{boss}が礼を述べる。「{item}を預けよう。{place}は顔パスだ」"
-  },
-  "tick": 0
 };
+
+function migrateSave(save, plugins = []) {
+  if (!save || typeof save !== 'object') return save;
+  const pls = pluginList(plugins);
+  let v = typeof save.schemaVersion === 'number' ? save.schemaVersion : 1;
+  while (v < CURRENT_SCHEMA_VERSION) {
+    const coreMig = CORE_MIGRATIONS[v];
+    if (coreMig) coreMig(save);
+    for (const pl of pls) {
+      const pm = pl.migrations?.[v];
+      if (typeof pm === 'function') pm(save);
+    }
+    v += 1;
+    save.schemaVersion = v;
+  }
+  return save;
+}
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -563,20 +437,282 @@ function inferDefectionScore(world, fromFaction, rebel, candidate) {
   return inferDefectionFromFeatures(x);
 }
 
-function createInitialWorld(cartridge = CARTRIDGE) {
-  return JSON.parse(JSON.stringify(cartridge));
+// ===== フックと追加機能の土台（仕様書 v1.8） =====
+
+function pluginList(plugins) {
+  if (Array.isArray(plugins)) return plugins.filter((pl) => pl && typeof pl === 'object');
+  if (plugins && typeof plugins === 'object') return [plugins];
+  return [];
 }
+
+function hasAdjustDecision(pls) {
+  return pls.some((pl) => typeof pl.adjustDecision === 'function');
+}
+
+// フックへ渡す ctx。乱数はここにある rng だけを使う約束。
+function makeCtx(world, rng, phase) {
+  return {
+    rng,
+    tick: world.tick,
+    phase: phase ?? world._phase ?? null,
+    clamp,
+    cartridgeId: world.cartridgeId,
+  };
+}
+
+// A-4 の安全弁：プラグインが返した分布を、非有限値と負値を 0 に
+// 落として 0〜1 に収め、正規化する。総和が 0 になった場合は元の
+// 分布へ戻す（判断が消えるよりは安全なため）。
+function applyAdjustDecision(pls, ctx, kind, actorId, probs) {
+  let p = { ...probs };
+  for (const pl of pls) {
+    if (typeof pl.adjustDecision !== 'function') continue;
+    const r = pl.adjustDecision(kind, actorId, { ...p }, ctx);
+    if (r && typeof r === 'object') p = { ...r };
+  }
+  let sum = 0;
+  for (const k of Object.keys(p)) {
+    const v = typeof p[k] === 'number' && Number.isFinite(p[k]) ? clamp(p[k], 0, 1) : 0;
+    p[k] = v;
+    sum += v;
+  }
+  if (sum <= 0) return { ...probs };
+  if (Math.abs(sum - 1) < 1e-12) return p;
+  for (const k of Object.keys(p)) p[k] = p[k] / sum;
+  return p;
+}
+
+// D-1：判断の確率分布を内部ログへ残す（瓦版には混ぜない）。
+// world.decisionLog は直近 300 件のリングとして保持する。
+function pushDecision(world, entry) {
+  if (!Array.isArray(world.decisionLog)) world.decisionLog = [];
+  world.decisionLog.push({ kind: 'DECISION', tick: world.tick, ...entry });
+  if (world.decisionLog.length > 300) world.decisionLog.splice(0, world.decisionLog.length - 300);
+}
+
+function relationKey(a, b) {
+  return [a, b].sort().join(':');
+}
+
+function relationOf(world, a, b) {
+  return world.relations?.[relationKey(a, b)] ?? 0.4;
+}
+
+function isAllied(world, a, b) {
+  return !!(world.alliances && world.alliances[relationKey(a, b)]);
+}
+
+// B-1：関係値が閾値（aiProfile.allianceThreshold、既定 0.65）以上に
+// なった組で同盟を成立させ、閾値−0.15 を割ったら解消する。同盟中
+// の組は互いの境界で対抗しない（drift の対象から外れる）。
+function updateAlliances(world, log) {
+  const threshold = world.aiProfile?.allianceThreshold ?? 0.65;
+  if (!world.alliances || typeof world.alliances !== 'object') world.alliances = {};
+  for (const [key, v] of Object.entries(world.relations ?? {})) {
+    const [a, b] = key.split(':');
+    if (!world.factions[a] || !world.factions[b]) continue;
+    if (!world.alliances[key] && v >= threshold) {
+      world.alliances[key] = true;
+      log.push({ kind: 'ALLIANCE', factionA: a, factionB: b });
+    } else if (world.alliances[key] && v < threshold - 0.15) {
+      delete world.alliances[key];
+      log.push({ kind: 'ALLIANCE', form: 'dissolved', factionA: a, factionB: b });
+    }
+  }
+}
+
+// B-4：人物間の好き嫌い。未定義の組は中立 0.5。
+function affinityOf(world, a, b) {
+  if (!a || !b) return 0.5;
+  if (a === b) return 1;
+  const v = world.affinity?.[relationKey(a, b)];
+  return typeof v === 'number' ? clamp(v, 0, 1) : 0.5;
+}
+
+function affinityRates(world) {
+  const r = world.aiProfile?.affinityRates ?? {};
+  return {
+    coFaction: r.coFaction ?? 0.0008,
+    allyAssist: r.allyAssist ?? 0.05,
+    rumorTarget: r.rumorTarget ?? 0.03,
+  };
+}
+
+function bumpAffinity(world, a, b, delta) {
+  if (!a || !b || a === b || !delta) return;
+  if (!world.affinity || typeof world.affinity !== 'object') world.affinity = {};
+  const key = relationKey(a, b);
+  world.affinity[key] = clamp((world.affinity[key] ?? 0.5) + delta, 0, 1);
+}
+
+// B-2：弱体判定。aiProfile.weakShareRatio があれば割合判定（保有数
+// が「全境界数÷勢力数×倍率」以下）、なければ weakMaxRooms（既定 1、
+// 従来の絶対定義）で判定する。
+function isWeakFaction(world, fid, ownedCount) {
+  const profile = world.aiProfile ?? {};
+  if (typeof profile.weakShareRatio === 'number') {
+    const per = Math.max(1, world.rooms.length) / Math.max(1, Object.keys(world.factions).length);
+    return ownedCount(fid) <= per * profile.weakShareRatio;
+  }
+  return ownedCount(fid) <= (profile.weakMaxRooms ?? 1);
+}
+
+// C-3：休眠中の勢力は裏切りと対抗の判定から外れる。
+function isDormant(world, f) {
+  return !!f && (f.dormantUntil ?? 0) > world.tick;
+}
+
+function firstRoomPlace(world, fid, preferRivalId) {
+  const room = world.rooms.find((r) => r.ownerFactionId === fid && (!preferRivalId || r.rivalFactionId === preferRivalId))
+    ?? world.rooms.find((r) => r.ownerFactionId === fid)
+    ?? world.rooms.find((r) => r.rivalFactionId === fid);
+  return room?.place ?? '';
+}
+
+// C-2：出来事ごとの必須スロットをコアが保証する。ラッパーの
+// namesFor はこれらの項目から名前を埋める。
+function finalizeEntry(world, e) {
+  if (!e || typeof e !== 'object') return e;
+  const f = e.factionId ? world.factions[e.factionId] : null;
+  switch (e.kind) {
+    case 'COUP':
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId);
+      if (e.item === undefined) e.item = world.actors[e.newBossId]?.itemId;
+      break;
+    case 'BETRAYAL':
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId, e.toFactionId);
+      break;
+    case 'BETRAYAL_DEFEATED':
+      if (e.bossId === undefined) e.bossId = f?.bossId;
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId);
+      break;
+    case 'PEACE_GIFT':
+      if (e.bossId === undefined) e.bossId = f?.bossId;
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId);
+      break;
+    case 'BOSS_WRATH':
+    case 'BOSS_HIDE':
+      if (e.bossId === undefined) e.bossId = f?.bossId;
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId);
+      if (e.kind === 'BOSS_HIDE') {
+        if (e.lieutenantId === undefined) e.lieutenantId = f?.lieutenantIds?.[0];
+        if (e.item === undefined) e.item = world.actors[f?.bossId]?.itemId;
+      }
+      break;
+    case 'OMEN_COUP':
+      if (e.bossId === undefined) e.bossId = f?.bossId;
+      if (e.place === undefined) e.place = firstRoomPlace(world, e.factionId);
+      break;
+  }
+  return e;
+}
+
+// B-3：contenderFactionIds を持つ境界は、毎ティック圧力（戦力＋
+// 関係値）が最も強い候補を対抗勢力に置き直す。C-3 の留保として、
+// 保有境界 0 の勢力の唯一の足場（対抗枠）は奪わない。
+function refreshRivals(world, ownedCount) {
+  for (const room of world.rooms) {
+    const conts = room.contenderFactionIds;
+    if (!Array.isArray(conts) || conts.length === 0) continue;
+    if (!world.factions[room.ownerFactionId]) continue;
+    let best = null;
+    let bestP = -Infinity;
+    for (const gid of conts) {
+      if (gid === room.ownerFactionId) continue;
+      const g = world.factions[gid];
+      if (!g || isDormant(world, g)) continue;
+      const pressure = g.power + 0.2 * relationOf(world, room.ownerFactionId, gid);
+      if (pressure > bestP) { bestP = pressure; best = gid; }
+    }
+    if (!best || best === room.rivalFactionId) continue;
+    const cur = room.rivalFactionId;
+    if (cur && ownedCount(cur) === 0) {
+      const otherFoothold = world.rooms.some((r) => r !== room
+        && (r.rivalFactionId === cur || (Array.isArray(r.contenderFactionIds) && r.contenderFactionIds.includes(cur))));
+      if (!otherFoothold) continue;
+    }
+    room.rivalFactionId = best;
+  }
+}
+
+// D-2：画面なしで指定日数を回す実測用関数。集計の指標は従来の
+// 実測ハーネス（review/simulate*.mjs）と同じものに揃えてある。
+function simulateDays(cartridge, options = {}) {
+  const days = options.days ?? 200;
+  const rng = options.rng ?? createSeededRng(options.seed ?? 1);
+  const plugins = options.plugins ?? [];
+  const world = createInitialWorld(cartridge);
+  const eventCounts = {};
+  const firstEventDay = {};
+  const roomFlips = {};
+  for (const r of world.rooms) roomFlips[r.id] = 0;
+  const factionRoomsSeries = {};
+  for (const fid of Object.keys(world.factions)) factionRoomsSeries[fid] = [];
+  const omenDaysByLieutenant = {};
+  let omenTotal = 0;
+  for (let d = 1; d <= days; d++) {
+    const action = typeof options.actionPolicy === 'function' ? options.actionPolicy(world, d) : { type: 'OBSERVE' };
+    const res = runTownDay(world, action, rng, plugins);
+    for (const e of res.log) {
+      eventCounts[e.kind] = (eventCounts[e.kind] ?? 0) + 1;
+      if (firstEventDay[e.kind] === undefined) firstEventDay[e.kind] = d;
+      if (e.kind === 'FLIP' && e.roomId) roomFlips[e.roomId] = (roomFlips[e.roomId] ?? 0) + 1;
+    }
+    for (const o of res.omens) {
+      omenTotal += 1;
+      if (o.lieutenantId) omenDaysByLieutenant[o.lieutenantId] = (omenDaysByLieutenant[o.lieutenantId] ?? 0) + 1;
+    }
+    for (const fid of Object.keys(world.factions)) {
+      factionRoomsSeries[fid].push(world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0));
+    }
+  }
+  return {
+    days, seed: options.seed ?? 1, eventCounts, firstEventDay, roomFlips,
+    factionRoomsSeries, omenDaysByLieutenant, omenTotal, world,
+  };
+}
+
+function createInitialWorld(cartridge) {
+  if (!cartridge || typeof cartridge !== 'object') {
+    throw new TypeError('createInitialWorld: cartridge is required (v1.8: the core holds no built-in cartridge)');
+  }
+  const world = JSON.parse(JSON.stringify(cartridge));
+  world.schemaVersion = CURRENT_SCHEMA_VERSION;
+  if (!world.alliances || typeof world.alliances !== 'object') world.alliances = {};
+  if (!world.affinity || typeof world.affinity !== 'object') world.affinity = {};
+  if (!Array.isArray(world.decisionLog)) world.decisionLog = [];
+  return world;
+}
+
 
 function renderDiffLine(templates, event, names = {}) {
   const tpl = templates?.[event?.kind] ?? '{area}で小さな騒ぎがあった。';
   return tpl.replace(/\{(\w+)\}/g, (_, k) => names[k] ?? event?.[k] ?? '');
 }
 
-function stepSocialWorld(world, events = [], rng = Math.random) {
+function stepSocialWorld(world, events = [], rng = Math.random, plugins = []) {
+  const pls = pluginList(plugins);
+  const adjusters = hasAdjustDecision(pls);
+  const ctx = makeCtx(world, rng, null);
   const log = [];
 
+  // A-1：ティック前フック（登録順に呼ぶ）
+  for (const pl of pls) if (typeof pl.beforeTick === 'function') pl.beforeTick(world, ctx);
+
   // 1. 外部イベント反映（④のプレイヤー介入・⑤の戦闘／通報結果）
+  // 組み込みでない種別はプラグインの events ハンドラへ回す（A-3）。
+  const BUILTIN_EVENTS = new Set(['SQUAD_REPORTED', 'SQUAD_SPARED', 'ALLY_ASSISTED', 'FACTION_DEFEATED']);
   for (const ev of events) {
+    if (!BUILTIN_EVENTS.has(ev?.type)) {
+      for (const pl of pls) {
+        const h = pl.events?.[ev?.type];
+        if (typeof h === 'function') {
+          const r = h(world, ev, ctx);
+          if (Array.isArray(r)) log.push(...r); else if (r) log.push(r);
+        }
+      }
+      continue;
+    }
     const f = world.factions[ev.factionId];
     if (!f) continue;
     const boss = world.actors[f.bossId];
@@ -613,6 +749,12 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
           rb.wrath = clamp(rb.wrath + 0.16, 0, 1);
         }
       }
+      // B-4：ともに加勢した面々は馴染む
+      const ratesA = affinityRates(world);
+      const members = [f.bossId, ...(f.lieutenantIds ?? [])].filter(Boolean);
+      for (let i = 0; i < members.length; i++) {
+        for (let j = i + 1; j < members.length; j++) bumpAffinity(world, members[i], members[j], ratesA.allyAssist);
+      }
       if (boss.respect >= 0.75 && !boss.giftedItem) {
         boss.giftedItem = true;
         log.push({ kind: 'PEACE_GIFT', factionId: f.id, item: boss.itemId });
@@ -633,19 +775,43 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
     }
   }
 
+  // B-1：同盟の成立・解消（drift より前に判定し、同盟組は対抗させない）
+  updateAlliances(world, log);
+
+  const totalRooms = Math.max(1, world.rooms.length);
+  const ownedCount = (fid) => world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0);
+
+  // B-3：対抗勢力の動的付け替え（contenderFactionIds を持つ境界のみ）
+  refreshRivals(world, ownedCount);
+
   // 2. 境界 control の緩やかな揺らぎと管轄反転
   // 推論モデル（仕様書 v1.7）：drift の決定項は推論層 inferDriftCorrection
-  // が境界ごとの状態ベクトル（戦力均衡・支配の根付き・両側の勢い・長の
-  // 感情・関係・結束）から出す。v1.3 圧力モデルの対抗圧 -0.002 は推論層
-  // 内のルール側固定項として引き継ぎ、rng の揺らぎ ±0.005 と安全弁
-  // [-0.05, 0.05] は従来どおり。支配が緩む性質と、反転後 control 0.62
-  // から再出発して攻防に周期が生まれる性質は変わらない。rng は
-  // runTownDay へ渡されたものをそのまま使い、同一シードでは再現可能
-  // （Math.random は使わない）。
+  // が境界ごとの状態ベクトルから出す。rng の揺らぎ ±0.005 と安全弁
+  // [-0.05, 0.05]、反転後 control 0.62 は従来どおり。v1.8 の追加：
+  // 同盟中の組は対抗しないため対象外。仲介の凍結は、関係値から決まる
+  // 効き目（freezeEffectiveness）ぶんだけ弱まる部分凍結になった
+  // （未設定なら完全凍結で従来どおり）。A-4 の補正は確率分布
+  // （loosen/tighten）経由で決定項へ反映し、D-1 の内部ログへ残す。
   for (const room of world.rooms) {
-    if (world.controlFrozen) continue;
     if (!room.rivalFactionId) continue;
-    const drift = clamp(inferDriftCorrection(world, room) + (rng() * 2 - 1) * 0.005, -0.05, 0.05);
+    if (isAllied(world, room.ownerFactionId, room.rivalFactionId)) continue;
+    const net = inferDriftCorrection(world, room);
+    let probs = { loosen: clamp((0.05 - net) / 0.1, 0, 1), tighten: 0 };
+    probs.tighten = 1 - probs.loosen;
+    let base = net;
+    if (adjusters) {
+      const origLoosen = probs.loosen;
+      probs = applyAdjustDecision(pls, ctx, 'drift', world.factions[room.ownerFactionId]?.bossId, probs);
+      base = probs.loosen === origLoosen ? net : 0.05 - (probs.loosen ?? 0) * 0.1;
+    }
+    pushDecision(world, {
+      decisionKind: 'drift', roomId: room.id,
+      actorId: world.factions[room.ownerFactionId]?.bossId,
+      decision: base < 0 ? 'loosen' : 'tighten', probs,
+    });
+    let drift = base + (rng() * 2 - 1) * 0.005;
+    if (world.controlFrozen) drift *= 1 - clamp(world.freezeEffectiveness ?? 1, 0, 1);
+    drift = clamp(drift, -0.05, 0.05);
     room.control = clamp(room.control + drift, 0, 1);
     if (room.control < 0.5) {
       const prev = room.ownerFactionId;
@@ -662,6 +828,23 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
     }
   }
 
+  // C-3：全境界を失った勢力の扱い。既定（recover）は従来どおり残って
+  // 取り返しを狙う。aiProfile.factionDownMode = 'dormant' のときだけ、
+  // 喪失のたびに dormantDays 日ぶん休眠に入る（判定は isDormant）。
+  if (world.aiProfile?.factionDownMode === 'dormant') {
+    const dormantTicks = (world.aiProfile?.dormantDays ?? 5) * 3;
+    for (const f of Object.values(world.factions)) {
+      if (ownedCount(f.id) === 0) {
+        if (!f._downFlag) {
+          f._downFlag = true;
+          if (!isDormant(world, f)) f.dormantUntil = world.tick + dormantTicks;
+        }
+      } else if (f._downFlag) {
+        f._downFlag = false;
+      }
+    }
+  }
+
   // 3. 裏切り（寝返り／挑戦）と下克上（仕様書 v1.4、2026-12-12 ユーザー設計）
   // 「ボスが弱ったり悪に染まった時に、幹部の誰かがボスを裏切り、
   // 自分がボスになろうとする。敵対組織に寝返るか、ボスを倒そうとし、
@@ -670,17 +853,15 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
   // 引き金（忠誠の浸食）・寝返り型・決着判定・敗北時の従順化を補った。
   const coupProb = world.aiProfile?.coupProbability ?? 0.18;
   const coupCd = world.aiProfile?.coupCooldownTicks ?? 12;
-  const totalRooms = Math.max(1, world.rooms.length);
-  const ownedCount = (fid) => world.rooms.reduce((n, r) => n + (r.ownerFactionId === fid ? 1 : 0), 0);
 
-  // 3a. 引き金：弱体（保有境界が1以下）または悪化（長の wrath >= 0.70＝
-  // 暴君化）した勢力では、幹部の忠誠が毎ティックわずかに削れていく。
-  // 削れた幹部はやがて予兆（OMEN_COUP）の条件へ近づき、裏切りの候補になる。
-  // 「1以下」は仕様 v1.4 の絶対定義であり、勢力数では割り引かない。
-  // 勢力数が増えると発動中の勢力の割合は上がる（実測は v1.6 記録参照）。
+  // 3a. 引き金：弱体または悪化（長の wrath >= 0.70＝暴君化）した勢力
+  // では、幹部の忠誠が毎ティックわずかに削れていく。弱体の定義は
+  // B-2 で aiProfile 化した（既定は従来どおり「保有境界が1以下」）。
+  // 休眠中の勢力は対象外（C-3）。
   for (const f of Object.values(world.factions)) {
+    if (isDormant(world, f)) continue;
     const boss = world.actors[f.bossId];
-    const weak = ownedCount(f.id) <= 1;
+    const weak = isWeakFaction(world, f.id, ownedCount);
     const corrupt = (boss?.wrath ?? 0) >= 0.70;
     if (!weak && !corrupt) continue;
     for (const lid of f.lieutenantIds) {
@@ -697,6 +878,7 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
       f.coupCooldown -= 1;
       continue;
     }
+    if (isDormant(world, f)) continue;
     let rebelId = null;
     let rebelScore = -Infinity;
     for (const lid of f.lieutenantIds) {
@@ -713,32 +895,67 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
 
     // 形態の選択：自勢力より保有境界の多い敵対勢力があれば、そちらへの
     // 寝返りが起こり得る（確率 0.40）。なければ長への挑戦のみ。
+    // 確率は A-4 の補正対象（kind: 'betrayalForm'）で、D-1 の内部
+    // ログへ残す。休眠中の勢力は行き先の候補にもならない（C-3）。
     const stronger = Object.values(world.factions)
-      .filter((g) => g.id !== f.id && ownedCount(g.id) > ownedCount(f.id))
+      .filter((g) => g.id !== f.id && !isDormant(world, g) && ownedCount(g.id) > ownedCount(f.id))
       .sort((a, b) => ownedCount(b.id) - ownedCount(a.id) || b.power - a.power);
-    if (stronger.length && rng() < 0.40) {
-      // 寝返り：幹部が敵対勢力の幹部枠へ移る。元の勢力は幹部を1人失う。
-      // 行き先は推論層 inferDefectionScore（仕様書 v1.7）が候補ごとに
-      // スコア付けして選ぶ。同点の場合は従来規則（保有境界の多い順、
-      // 同数なら power の高い順）の先頭を保つよう、ソート済みの候補を
-      // 走査して最大スコアの最初のものを採る。
-      let target = stronger[0];
-      let targetScore = -Infinity;
-      for (const g of stronger) {
-        const s = inferDefectionScore(world, f, rebel, g);
-        if (s > targetScore) { target = g; targetScore = s; }
+    if (stronger.length) {
+      let formProbs = { defect: 0.4, challenge: 0.6 };
+      if (adjusters) formProbs = applyAdjustDecision(pls, ctx, 'betrayalForm', rebelId, formProbs);
+      const defectProb = adjusters ? (formProbs.defect ?? 0.4) : 0.4;
+      const isDefect = rng() < defectProb;
+      pushDecision(world, {
+        decisionKind: 'betrayalForm', actorId: rebelId,
+        decision: isDefect ? 'defect' : 'challenge', probs: formProbs,
+      });
+      if (isDefect) {
+        // 寝返り：幹部が敵対勢力の幹部枠へ移る。元の勢力は幹部を1人失う。
+        // 行き先は推論層 inferDefectionScore（仕様書 v1.7）が候補ごとに
+        // スコア付けして選ぶ。同点の場合は従来規則（保有境界の多い順、
+        // 同数なら power の高い順）の先頭を保つよう、ソート済みの候補を
+        // 走査して最大スコアの最初のものを採る。B-1／B-4 の加味：
+        // 推論の入力に関係値（入力[2]）が既に入っていることに加え、
+        // 行き先の長との affinity をスコアへ小さく加える（係数は
+        // aiProfile.defectionAffinityWeight、既定 0.3。中立 0.5 では 0）。
+        // A-4 の補正はスコアの softmax 分布（kind: 'defection'）へ掛ける。
+        const affW = world.aiProfile?.defectionAffinityWeight ?? 0.3;
+        const scored = stronger.map((g) => ({
+          g,
+          s: inferDefectionScore(world, f, rebel, g) + (affinityOf(world, rebelId, g.bossId) - 0.5) * affW,
+        }));
+        const mx = Math.max(...scored.map((o) => o.s));
+        const exps = scored.map((o) => Math.exp(o.s - mx));
+        const sum = exps.reduce((a, b) => a + b, 0);
+        let probs = {};
+        scored.forEach((o, i) => { probs[o.g.id] = exps[i] / sum; });
+        let target = scored[0].g;
+        if (adjusters) {
+          probs = applyAdjustDecision(pls, ctx, 'defection', rebelId, probs);
+          let bestP = -Infinity;
+          for (const o of scored) {
+            const pv = probs[o.g.id] ?? 0;
+            if (pv > bestP) { bestP = pv; target = o.g; }
+          }
+        } else {
+          let targetScore = -Infinity;
+          for (const o of scored) {
+            if (o.s > targetScore) { target = o.g; targetScore = o.s; }
+          }
+        }
+        pushDecision(world, { decisionKind: 'defection', actorId: rebelId, decision: target.id, probs });
+        f.lieutenantIds = f.lieutenantIds.filter((id) => id !== rebelId);
+        target.lieutenantIds = [...target.lieutenantIds, rebelId];
+        rebel.loyalty = 0.55;
+        rebel.betrayalCooldown = 45;
+        f.coupCooldown = coupCd;
+        const key = [f.id, target.id].sort().join(':');
+        if (world.relations[key] !== undefined) {
+          world.relations[key] = clamp(world.relations[key] - 0.12, 0, 1);
+        }
+        log.push({ kind: 'BETRAYAL', form: 'defect', factionId: f.id, actorId: rebelId, toFactionId: target.id });
+        continue;
       }
-      f.lieutenantIds = f.lieutenantIds.filter((id) => id !== rebelId);
-      target.lieutenantIds = [...target.lieutenantIds, rebelId];
-      rebel.loyalty = 0.55;
-      rebel.betrayalCooldown = 45;
-      f.coupCooldown = coupCd;
-      const key = [f.id, target.id].sort().join(':');
-      if (world.relations[key] !== undefined) {
-        world.relations[key] = clamp(world.relations[key] - 0.12, 0, 1);
-      }
-      log.push({ kind: 'BETRAYAL', form: 'defect', factionId: f.id, actorId: rebelId, toFactionId: target.id });
-      continue;
     }
 
     // 挑戦の決着：挑戦者側＝野心＋長の支配の弱さ＋rng の揺らぎ、
@@ -761,13 +978,14 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
       log.push({ kind: 'COUP', factionId: f.id, oldBossId, newBossId: rebelId });
     } else {
       // 敗北：幹部は従順になる（忠誠を大きく上げ、野心を下げ、恐怖を
-      // 上げる）。冷却期間のあいだ再挑戦の候補にはならない。
+      // 上げる）。冷却期間のあいだ再挑戦の候補にはならない。ログ種別
+      // は v1.8 から独立種別 BETRAYAL_DEFEATED（C-2）。
       rebel.loyalty = Math.max(rebel.loyalty, 0.78);
       rebel.ambition = clamp(rebel.ambition - 0.20, 0, 1);
       rebel.fear = clamp(rebel.fear + 0.20, 0, 1);
       rebel.betrayalCooldown = 60;
       f.coupCooldown = Math.ceil(coupCd / 2);
-      log.push({ kind: 'BETRAYAL', form: 'challenge_failed', factionId: f.id, actorId: rebelId });
+      log.push({ kind: 'BETRAYAL_DEFEATED', factionId: f.id, actorId: rebelId, bossId: f.bossId });
     }
   }
 
@@ -780,15 +998,53 @@ function stepSocialWorld(world, events = [], rng = Math.random) {
     if ((actor.betrayalCooldown ?? 0) > 0) actor.betrayalCooldown -= 1;
   }
 
+  // B-4：同じ勢力にいる人物どうしは少しずつ馴染む（係数は
+  // aiProfile.affinityRates.coFaction、既定 0.0008/ティック）。
+  const rates = affinityRates(world);
+  if (rates.coFaction) {
+    for (const f of Object.values(world.factions)) {
+      const members = [f.bossId, ...(f.lieutenantIds ?? [])].filter(Boolean);
+      for (let i = 0; i < members.length; i++) {
+        for (let j = i + 1; j < members.length; j++) bumpAffinity(world, members[i], members[j], rates.coFaction);
+      }
+    }
+  }
+
+  // 安全弁：フックや推論の後にも、感情値・関係値・支配率・affinity
+  // を必ず 0〜1 に収める（発注書の互換条件）。
+  for (const actor of Object.values(world.actors)) {
+    for (const axis of ['wrath', 'fear', 'loyalty', 'ambition', 'respect']) {
+      if (typeof actor[axis] === 'number') actor[axis] = clamp(actor[axis], 0, 1);
+    }
+  }
+  for (const k of Object.keys(world.relations ?? {})) world.relations[k] = clamp(world.relations[k], 0, 1);
+  if (world.affinity) for (const k of Object.keys(world.affinity)) world.affinity[k] = clamp(world.affinity[k], 0, 1);
+  for (const room of world.rooms) if (typeof room.control === 'number') room.control = clamp(room.control, 0, 1);
+
+  // C-2 のスロット保証 → A-1 のティック後フック → 再保証 →
+  // A-5 のログ装飾（登録順に全プラグインを適用する）
+  for (const e of log) finalizeEntry(world, e);
+  for (const pl of pls) if (typeof pl.afterTick === 'function') pl.afterTick(world, log, ctx);
+  for (const e of log) finalizeEntry(world, e);
+  for (const pl of pls) {
+    if (typeof pl.decorateLog !== 'function') continue;
+    for (let i = 0; i < log.length; i++) {
+      const r = pl.decorateLog(log[i], world, ctx);
+      if (r && typeof r === 'object') log[i] = r;
+    }
+  }
+
   world.tick += 1;
   return log;
 }
 
-function runTownDay(world, action, rng = Math.random) {
+function runTownDay(world, action, rng = Math.random, plugins = []) {
+  const pls = pluginList(plugins);
   const dayLog = [];
 
   // 朝：自律進行＋予兆スキャン
-  dayLog.push(...stepSocialWorld(world, [], rng));
+  world._phase = 'morning';
+  dayLog.push(...stepSocialWorld(world, [], rng, pls));
   const omens = [];
   if (action?.type === 'OBSERVE') {
     for (const f of Object.values(world.factions)) {
@@ -796,11 +1052,13 @@ function runTownDay(world, action, rng = Math.random) {
         const lt = world.actors[lid];
         return lt.loyalty <= 0.30 && lt.ambition >= 0.70;
       });
-      if (risky) omens.push({ kind: 'OMEN_COUP', factionId: f.id, lieutenantId: risky });
+      if (risky) omens.push(finalizeEntry(world, { kind: 'OMEN_COUP', factionId: f.id, lieutenantId: risky }));
     }
   }
 
   // 昼：プレイヤーの1手をイベントへ変換して投入
+  world._phase = 'noon';
+  const noonCtx = makeCtx(world, rng, 'noon');
   const noonEvents = [];
   if (action?.type === 'RUMOR') {
     const f = world.factions[action.factionId];
@@ -810,6 +1068,8 @@ function runTownDay(world, action, rng = Math.random) {
       if (lt) {
         lt.ambition = clamp(lt.ambition + 0.14, 0, 1);
         lt.loyalty = clamp(lt.loyalty - 0.10, 0, 1);
+        // B-4：噂の対象になった幹部と長の間は少し冷える
+        bumpAffinity(world, f.bossId, lt.id, -affinityRates(world).rumorTarget);
       }
       if (f.rumorStreak >= 3) {
         const boss = world.actors[f.bossId];
@@ -821,34 +1081,56 @@ function runTownDay(world, action, rng = Math.random) {
   } else if (action?.type === 'MEDIATE') {
     world.controlFrozen = true;
     const key = [action.factionA, action.factionB].sort().join(':');
-    world.relations[key] = clamp((world.relations[key] ?? 0.4) + 0.18, 0, 1);
+    const cur = world.relations[key] ?? 0.4;
+    // B-1：関係値が低い組ほど仲介が効きにくい。効き目 eff は関係値の
+    // 上がり幅と、その日の凍結の強さ（部分凍結）の両方へ反映する。
+    const eff = 0.4 + 0.6 * clamp(cur, 0, 1);
+    world.freezeEffectiveness = eff;
+    world.relations[key] = clamp(cur + 0.18 * eff, 0, 1);
     dayLog.push({ kind: 'MEDIATED', factionA: action.factionA, factionB: action.factionB });
   } else if (action?.type === 'ASSIST') {
     noonEvents.push({ type: 'ALLY_ASSISTED', factionId: action.factionId });
+  } else if (action && typeof action.type === 'string') {
+    // A-2：組み込みでない手はプラグインの actions へ回す。組み込みの
+    // RUMOR / MEDIATE / ASSIST / OBSERVE は上書きできない。
+    for (const pl of pls) {
+      const h = pl.actions?.[action.type];
+      if (typeof h === 'function') {
+        const r = h(world, action, noonCtx);
+        if (Array.isArray(r)) dayLog.push(...r); else if (r) dayLog.push(r);
+      }
+    }
   }
 
-  dayLog.push(...stepSocialWorld(world, noonEvents, rng));
+  dayLog.push(...stepSocialWorld(world, noonEvents, rng, pls));
 
   // 夜：決着ティック
-  dayLog.push(...stepSocialWorld(world, [], rng));
+  world._phase = 'night';
+  dayLog.push(...stepSocialWorld(world, [], rng, pls));
   delete world.controlFrozen;
+  delete world.freezeEffectiveness;
+  delete world._phase;
 
+  for (const e of dayLog) finalizeEntry(world, e);
   return { day: Math.floor(world.tick / 3), omens, log: dayLog };
 }
 
 
-/* ===== Bakumatsu data overrides (v0.4.1, data layer only) =====
-   The canonical core above, including its built-in bakumatsu cartridge, is
-   never edited. The bakumatsu data fixes from the scenario review — the
-   faction power rebalance, three lieutenants' initial emotions, and the
-   FLIP template the core cartridge lacks — are carried in
-   data/bakumatsu-overrides.json (inlined below by build.py) and applied to
-   CARTRIDGE here, before any world is created. Existing saves are full
-   snapshots, so their stored values are left untouched. */
+/* ===== Bakumatsu cartridge + data overrides (data layer only) =====
+   Since spec v1.8 (C-1) the shared core holds no built-in cartridge:
+   the bakumatsu cartridge lives in data/bakumatsu-cartridge.json and is
+   inlined below by build.py as CARTRIDGE_BAKU. The bakumatsu data fixes
+   from the scenario review — the faction power rebalance, three
+   lieutenants' initial emotions, and the FLIP template the cartridge
+   lacks — are carried in data/bakumatsu-overrides.json (also inlined by
+   build.py) and applied to CARTRIDGE_BAKU here, before any world is
+   created. Existing saves are full snapshots, so their stored values
+   are left untouched. */
+const CARTRIDGE_BAKU = {"actors": {"enomoto_h": {"ambition": 0.74, "fear": 0.15, "giftedItem": false, "id": "enomoto_h", "itemId": "blade_wave", "loyalty": 0.34, "name": "榎本 隼人", "respect": 0.35, "wrath": 0.15}, "graham": {"ambition": 0.62, "fear": 0.2, "giftedItem": false, "id": "graham", "itemId": "coil_spring", "loyalty": 0.52, "name": "グレアム技師", "respect": 0.25, "wrath": 0.2}, "ito_s": {"ambition": 0.48, "fear": 0.25, "giftedItem": false, "id": "ito_s", "itemId": "seal_cipher", "loyalty": 0.72, "name": "伊藤 静", "respect": 0.35, "wrath": 0.1}, "katsura_m": {"ambition": 0.55, "fear": 0.2, "giftedItem": false, "id": "katsura_m", "itemId": "key_floodgate", "loyalty": 1, "name": "桂 宗一郎", "respect": 0.3, "wrath": 0.15}, "kuroda": {"ambition": 0.45, "fear": 0.1, "giftedItem": false, "id": "kuroda", "itemId": "pass_iron", "loyalty": 1, "name": "黒田 鉄斎", "respect": 0.2, "wrath": 0.25}, "saito_r": {"ambition": 0.28, "fear": 0.1, "giftedItem": false, "id": "saito_r", "itemId": "sheath_cold", "loyalty": 0.84, "name": "斉藤 律", "respect": 0.3, "wrath": 0.15}, "serizawa_k": {"ambition": 0.76, "fear": 0.05, "giftedItem": false, "id": "serizawa_k", "itemId": "hook_lantern", "loyalty": 0.38, "name": "芹沢 源吾", "respect": 0.15, "wrath": 0.35}, "takasugi_j": {"ambition": 0.8, "fear": 0.05, "giftedItem": false, "id": "takasugi_j", "itemId": "boots_salt", "loyalty": 0.44, "name": "高杉 甚内", "respect": 0.25, "wrath": 0.3}, "vane": {"ambition": 0.7, "fear": 0.3, "giftedItem": false, "id": "vane", "itemId": "lens_prism", "loyalty": 1, "name": "ヴェイン商館長", "respect": 0.15, "wrath": 0.1}}, "aiProfile": {"adaptationCap": {"boss": 0.72, "grunt": 0.25, "lieutenant": 0.5}, "coupCooldownTicks": 12, "coupProbability": 0.18}, "cartridgeId": "bakumatsu_port_v01", "display": {"actorLabel": "浪人", "currencyLabel": "両", "title": "幕末・霧の湊"}, "era": "bakumatsu", "factions": {"choshu_guild": {"bossId": "katsura_m", "color": "#8c3b32", "coupCooldown": 0, "id": "choshu_guild", "lieutenantIds": ["takasugi_j", "ito_s"], "name": "長州廻船組", "power": 1, "stance": "GUARD"}, "kurofune_syndicate": {"bossId": "vane", "color": "#4f5a46", "coupCooldown": 0, "id": "kurofune_syndicate", "lieutenantIds": ["graham", "enomoto_h"], "name": "黒船商館", "power": 1.05, "stance": "GUARD"}, "shinsengai": {"bossId": "kuroda", "color": "#2f5d7c", "coupCooldown": 0, "id": "shinsengai", "lieutenantIds": ["serizawa_k", "saito_r"], "name": "新撰会", "power": 1.15, "stance": "GUARD"}}, "relations": {"choshu_guild:kurofune_syndicate": 0.52, "choshu_guild:shinsengai": 0.22, "kurofune_syndicate:shinsengai": 0.46}, "rooms": [{"control": 0.68, "id": "north_gate", "ownerFactionId": "shinsengai", "place": "北の番所", "rivalFactionId": "choshu_guild"}, {"control": 0.58, "id": "wharf_west", "ownerFactionId": "choshu_guild", "place": "西波止場", "rivalFactionId": "kurofune_syndicate"}, {"control": 0.54, "id": "canal_lock", "ownerFactionId": "choshu_guild", "place": "運河の水門", "rivalFactionId": "shinsengai"}, {"control": 0.62, "id": "concession", "ownerFactionId": "kurofune_syndicate", "place": "居留地石橋", "rivalFactionId": "shinsengai"}], "templates": {"BETRAYAL": "{boss}が劣勢の{oldAlly}から手を引き、{newAlly}の荷揚げを黙認した。", "BOSS_HIDE": "{area}の{boss}は{place}の奥蔵へ引き、{lieutenant}に木戸を閉じさせた。", "BOSS_WRATH": "{area}の{boss}が刀の鯉口を切る。「{actor}の峰打ち、次は{place}で受けて立つ」", "COUP": "夜半の政変。{lieutenant}が{boss}を退け、{area}の印章を奪った。", "MEDIATED": "{factionA}と{factionB}の使いが茶屋で顔を合わせ、今宵の抜刀を見送った。", "OMEN_COUP": "{area}の詰所で{lieutenant}が{boss}の采配に眉をひそめた。", "PEACE_GIFT": "{area}の{boss}が礼を述べる。「{item}を預けよう。{place}は顔パスだ」"}, "tick": 0};
 const BAKU_OVERRIDES = {"_about": "KNOT TOWN v0.4.1 data-layer overrides for the bakumatsu cartridge. The canonical core (src/core/socialCore.js) and its built-in CARTRIDGE are never edited; build.py inlines this JSON and the wrapper applies it to CARTRIDGE before any world is created. Existing saves are full snapshots and keep their stored values. Contents: faction power rebalance (scenario review fix #2), initial-emotion adjustments for three calm lieutenants (fix #4), and the FLIP template the core cartridge lacks (fix #3). Only changed fields are listed. v0.7.1 adds the BETRAYAL_DEFEATED templates (3 patterns, array value) that the core cartridge lacks, for the betrayal challenge-defeat kawaraban lines.", "actors": {"graham": {"ambition": 0.44, "loyalty": 0.42}, "ito_s": {"ambition": 0.4, "loyalty": 0.44}, "saito_r": {"loyalty": 0.44}}, "factions": {"choshu_guild": {"power": 1.05}, "kurofune_syndicate": {"power": 1.15}, "shinsengai": {"power": 1.05}}, "templates": {"FLIP": "{place}の詰所の顔ぶれが入れ替わり、管轄は{factionA}から{factionB}へと移った。霧の湊の番付が、一夜にして書き換わった。", "BETRAYAL_DEFEATED": ["{actor}が{boss}に挑んだが、峰打ちで退けられて地に膝をついた。霧の湊に、下克上の夢ひとつ霧散した。", "{place}の詰所で{actor}が{boss}に刃を向けたが、届かなかった。頭を下げた{actor}に、{area}の者たちは何も言わなかった。", "{actor}の政変は未遂に終わった。{boss}の前に刀を置き、{area}への忠義を誓い直したと伝わる。"]}};
-for (const [fid, patch] of Object.entries(BAKU_OVERRIDES.factions ?? {})) if (CARTRIDGE.factions[fid]) Object.assign(CARTRIDGE.factions[fid], patch);
-for (const [aid, patch] of Object.entries(BAKU_OVERRIDES.actors ?? {})) if (CARTRIDGE.actors[aid]) Object.assign(CARTRIDGE.actors[aid], patch);
-Object.assign(CARTRIDGE.templates, BAKU_OVERRIDES.templates ?? {});
+for (const [fid, patch] of Object.entries(BAKU_OVERRIDES.factions ?? {})) if (CARTRIDGE_BAKU.factions[fid]) Object.assign(CARTRIDGE_BAKU.factions[fid], patch);
+for (const [aid, patch] of Object.entries(BAKU_OVERRIDES.actors ?? {})) if (CARTRIDGE_BAKU.actors[aid]) Object.assign(CARTRIDGE_BAKU.actors[aid], patch);
+Object.assign(CARTRIDGE_BAKU.templates, BAKU_OVERRIDES.templates ?? {});
 
 /* ===== KNOT TOWN wrapper (adapter layer only; the core above is canonical) ===== */
 /* Vol.2 cartridge (ancient China), converted from the Gemini schema into the
@@ -879,11 +1161,12 @@ const ROOM_BG_AC = {old_gymnasium:"assets/vol5/bg-vol5-gym.jpg",vacant_clubroom:
 const ROOM_BG_CH = {shrine_precinct:"assets/vol6/bg-vol6-shrine.jpg",arcade_street:"assets/vol6/bg-vol6-arcade.jpg",riverside_plaza:"assets/vol6/bg-vol6-riverside.jpg",community_hall:"assets/vol6/bg-vol6-hall.jpg"};
 const ROOM_BG_KT = {neon_street:"assets/vol7/bg-vol7-neon.jpg",lantern_alley:"assets/vol7/bg-vol7-yokocho.jpg",club_luna:"assets/vol7/bg-vol7-luna.jpg",seventh_building:"assets/vol7/bg-vol7-bldg7.jpg",yatai_market:"assets/vol7/bg-vol7-yatai.jpg",warehouse_yard:"assets/vol7/bg-vol7-yard.jpg",underpass_court:"assets/vol7/bg-vol7-court.jpg",koutouza_theater:"assets/vol7/bg-vol7-cinema.jpg"};
 /* Cartridge registry. Bakumatsu keeps its historical storage keys untouched
-   (world snapshot via the core SAVE_KEY, plus the v0.1/v0.2 kawa/recent keys);
+   (world snapshot under "bakumatsu_port_v01_save" — the key the core's
+   saveKeyFor(cartridgeId) produces — plus the v0.1/v0.2 kawa/recent keys);
    every other cartridge gets its own key set so saves never mix. */
 const CART_KEY = "knot-town:cartridge";
 const CARTRIDGES = {
-"bakumatsu_port_v01": { data: CARTRIDGE, saveKey: SAVE_KEY, kawaKey: "knot-town:kawaraban", recentKey: "knot-town:recent-events", bg: ROOM_BG_BAKU, items: ITEM_NAMES_BAKU },
+"bakumatsu_port_v01": { data: CARTRIDGE_BAKU, saveKey: "bakumatsu_port_v01_save", kawaKey: "knot-town:kawaraban", recentKey: "knot-town:recent-events", bg: ROOM_BG_BAKU, items: ITEM_NAMES_BAKU },
 "ancient_china_riverport_v01": { data: CARTRIDGE_CN, saveKey: "ancient_china_riverport_v01_save", kawaKey: "knot-town:kawaraban:ancient_china_riverport_v01", recentKey: "knot-town:recent-events:ancient_china_riverport_v01", bg: ROOM_BG_CN, items: {} },
 "near_future_cyberport_v01": { data: CARTRIDGE_CP, saveKey: "near_future_cyberport_v01_save", kawaKey: "knot-town:kawaraban:near_future_cyberport_v01", recentKey: "knot-town:recent-events:near_future_cyberport_v01", bg: ROOM_BG_CP, items: {} },
 "sengoku_port_v01": { data: CARTRIDGE_SG, saveKey: "sengoku_port_v01_save", kawaKey: "knot-town:kawaraban:sengoku_port_v01", recentKey: "knot-town:recent-events:sengoku_port_v01", bg: ROOM_BG_SG, items: {} },
@@ -898,22 +1181,16 @@ let ITEM_NAMES = CART.items;
 let ROOM_BG = CART.bg;
 const SFX_KEY = "knot-town:sfx";
 let world = null;
-function loadKawa(){ try { return JSON.parse(localStorage.getItem(CART.kawaKey) || "[]");} catch { return [];}}
+function loadKawa(){ try { return JSON.parse(localStorage.getItem(CART.kawaKey) || "[]").map(upgradeLogEntry);} catch { return [];}}
 let kawa = loadKawa();
 
 function hasSave(){ try { const r = localStorage.getItem(CART.saveKey); if(!r) return false; return JSON.parse(r)?.cartridgeId === CART.data.cartridgeId;} catch { return false;}}
-/* v0.10.1: saves written before the relation-scale unification may hold
-   relations on the old -1..+1 design scale (academy / chonaikai / koutou).
-   If any relation is negative, the whole map is still on the old scale, so
-   remap every pair with (v+1)/2 into the spec range 0..1. After the remap
-   no value is negative (the core only ever writes 0..1), so this fires
-   exactly once per save. */
-function migrateRelationScale(p){
-if (p?.relations && Object.values(p.relations).some(v => typeof v === "number" && v < 0))
-for (const k of Object.keys(p.relations)) p.relations[k] = Math.round(((p.relations[k] + 1) / 2) * 1000) / 1000;
-return p;
-}
-function loadWorld(){ try { const r = localStorage.getItem(CART.saveKey); if(r){ const p = JSON.parse(r); if(p?.cartridgeId === CART.data.cartridgeId) return migrateRelationScale(p);}} catch {} return createInitialWorld(CART.data);}
+/* Save migration (spec v1.8, A-6): the core's migrateSave upgrades
+   pre-v1.8 snapshots (no schemaVersion) in order — including the
+   v0.10.1 relation-scale remap ((v+1)/2 into 0..1 for saves written
+   before the unification) and the initialisation of the fields the
+   v1.8 core added (alliances / affinity / decisionLog). */
+function loadWorld(){ try { const r = localStorage.getItem(CART.saveKey); if(r){ const p = JSON.parse(r); if(p?.cartridgeId === CART.data.cartridgeId) return migrateSave(p);}} catch {} return createInitialWorld(CART.data);}
 function saveWorld(){ try { localStorage.setItem(CART.saveKey, JSON.stringify(world)); localStorage.setItem(CART.kawaKey, JSON.stringify(kawa.slice(0,60)));} catch {}}
 function dayOf(){ return Math.floor((world?.tick?? 0) / 3) + 1;}
 function fname(id){ return world.factions[id]?.name?? id;}
@@ -956,7 +1233,11 @@ if (world.templates?.FLIP) return renderDiffLine(world.templates, ev, { place: e
 return `${ev.place?? "境界"}の管轄が移りました。新たな持ち主は${fname(ev.ownerFactionId)}です。`;
 }
 if (ev.kind === "SQUAD_SPARED") return `${fname(ev.factionId)}の隊は、倒れた相手に止めを刺しませんでした。`;
-if (ev.kind === "BETRAYAL" && ev.form === "challenge_failed"){
+if (ev.kind === "ALLIANCE"){
+if (ev.form === "dissolved") return `${fname(ev.factionA)}と${fname(ev.factionB)}の同盟は解けました。`;
+return `${fname(ev.factionA)}と${fname(ev.factionB)}が同盟を結びました。`;
+}
+if (ev.kind === "BETRAYAL_DEFEATED" || (ev.kind === "BETRAYAL" && ev.form === "challenge_failed")){
 /* 挑戦敗北の瓦版（v0.7.1）：各カートリッジの BETRAYAL_DEFEATED テンプレート
    （3パターンの配列）を順に切り替えて表示する。namesFor の BETRAYAL 分岐は
    {boss} に裏切った幹部を入れるため、ここでは長本人へ差し替える。
@@ -1012,10 +1293,10 @@ rec(f?.bossId, { kind:"OMEN_COUP_BOSS", factionId: ev.factionId, otherId: ev.lie
 if (ev.form === "defect"){
 rec(ev.actorId, { kind:"BETRAYAL_SELF", factionId: ev.toFactionId, otherId: f?.bossId });
 rec(f?.bossId, { kind:"COUP_OLD", factionId: ev.factionId, otherId: ev.actorId });
-} else if (ev.form === "challenge_failed"){
+}
+} else if (ev.kind === "BETRAYAL_DEFEATED" || (ev.kind === "BETRAYAL" && ev.form === "challenge_failed")){
 rec(ev.actorId, { kind:"OMEN_COUP", factionId: ev.factionId, otherId: f?.bossId });
 rec(f?.bossId, { kind:"BOSS_WRATH", factionId: ev.factionId, otherId: ev.actorId });
-}
 } else if (ev.kind === "SQUAD_SPARED"){
 rec(f?.bossId, { kind:"SQUAD_SPARED", factionId: ev.factionId });
 }
