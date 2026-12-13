@@ -33,7 +33,8 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 #titleScreen{text-align:center;padding-top:0}
 #titleScreen img.logo{width:88%;max-width:460px;border:1px solid #fff;border-radius:6px}
 .mission{font-size:.95rem;line-height:1.9;margin:10px 4px;text-align:left}
-.cartBox{border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 12px;text-align:left;background:var(--panel)}
+#cartPanel{position:relative;width:100%;max-height:0;overflow:hidden;opacity:0;transform:translateY(-6px);transform-origin:top center;margin:0 0 12px;padding:0 10px;border:0 solid var(--line);border-radius:10px;text-align:left;background:var(--panel);transition:max-height .38s ease,opacity .3s ease,transform .38s ease,padding .38s ease}
+#cartPanel.open{max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;opacity:1;transform:none;padding:10px;border-width:1px}
 .cartBtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:rgba(238,241,248,.05);border:1px solid rgba(244,184,88,.30);border-radius:6px;padding:9px 10px;margin:8px 0 0}
 .cartBtn .tile{position:relative;width:60px;height:60px;flex:none;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#0d1730}
 .cartBtn .tile img{width:100%;height:100%;object-fit:cover;display:block}
@@ -46,11 +47,11 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 .topBar{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .topBar h2{margin:0;flex:1}
 .sfxBtn{width:auto;flex:none;padding:6px 10px;font-size:.8rem;margin:0}
+.topBarTitle{display:flex;justify-content:flex-end}
 .relCap{font-size:.85rem;color:var(--gold);margin:5px 0 3px}
 .ga-top{padding-top:9px;padding-bottom:8px}
 #relationList .bar{margin:2px 0 5px}
 .tPane{display:contents}
-.cartList{height:224px;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 .row2{display:flex;gap:8px;margin-top:10px}
 .row2>button{flex:1;margin:0;padding:7px 10px;font-size:.85rem;text-align:center}
 .selRow{display:flex;gap:8px}
@@ -72,6 +73,7 @@ button.primary{background:var(--gold);color:#141b31;font-weight:700}
 body{padding-left:48px;padding-right:48px}
 .wrap{max-width:1120px}
 #titleScreen{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;text-align:left;width:100%}
+.topBarTitle{grid-column:1/-1}
 .tPane{display:block}
 .tPaneL{text-align:center}
 #titleScreen img.logo{width:100%}
@@ -85,6 +87,7 @@ body{padding-left:48px;padding-right:48px}
 <div class="wrap">
 
 <div id="titleScreen">
+<div class="topBarTitle"><button id="btnSfxTitle" class="sfxBtn" type="button">効果音：ON</button></div>
 <div class="tPane tPaneL">
 <img class="logo" src="knot-town-logo.jpg" alt="KNOT TOWN — Where AI Lives">
 </div>
@@ -93,19 +96,16 @@ body{padding-left:48px;padding-right:48px}
 <div class="row">
 <button id="btnStart" class="primary" type="button">はじめる</button>
 <button id="btnContinue" type="button">つづきから</button>
-<button id="btnSfxTitle" type="button">効果音：ON</button>
 </div>
-<div class="cartBox">
-<div class="axis"><span>シナリオ</span></div>
-<div class="cartList">
+<button id="btnCart" type="button">シナリオ：幕末・霧の湊</button>
+<div id="cartPanel">
 <button type="button" class="cartBtn" data-cart="bakumatsu_port_v01"><span class="tile"><img src="assets/cards/card-bakumatsu.jpg" alt=""></span><span class="clabel"><span class="cname">幕末・霧の湊</span><span class="cmeta"></span></span></button>
 <button type="button" class="cartBtn" data-cart="ancient_china_riverport_v01"><span class="tile"><img src="assets/cards/card-ancient-china.jpg" alt=""></span><span class="clabel"><span class="cname">霧河の津・交差する舟影</span><span class="cmeta"></span></span></button>
 <button type="button" class="cartBtn" data-cart="near_future_cyberport_v01"><span class="tile"><img src="assets/cards/card-cyberpunk.jpg" alt=""></span><span class="clabel"><span class="cname">霧港ネオン・交錯する航跡</span><span class="cmeta"></span></span></button>
 <button type="button" class="cartBtn" data-cart="sengoku_port_v01"><span class="tile"><img src="assets/cards/card-sengoku.jpg" alt=""></span><span class="clabel"><span class="cname">戦国・霧潮の自由湊</span><span class="cmeta"></span></span></button>
 </div>
-</div>
 <p class="small" id="titleNote">進行はこの端末に自動で保存されます。</p>
-<p class="ver">KNOT TOWN v0.8.4</p>
+<p class="ver">KNOT TOWN v0.8.5</p>
 </div>
 </div>
 
@@ -950,6 +950,7 @@ function showGame(){ document.getElementById("titleScreen").hidden = true; docum
 function showTitle(){ document.getElementById("gameScreen").hidden = true; document.getElementById("titleScreen").hidden = false; document.getElementById("btnContinue").disabled =!hasSave();}
 
 function paintCart(){
+document.getElementById("btnCart").textContent = "シナリオ：" + CART.data.display.title;
 document.querySelectorAll(".cartBtn").forEach(b => {
 const on = b.dataset.cart === cartId;
 b.classList.toggle("selected", on);
@@ -973,6 +974,11 @@ world = loadWorld();
 paintCart();
 }
 document.querySelectorAll(".cartBtn").forEach(b => b.addEventListener("click", () => selectCart(b.dataset.cart)));
+/* シナリオ選択パネル（YOUR TURN の楽器選択と同じ方式）：初期状態は閉じており
+   （ボタンだけが見える）、ボタンのタップで直下に開く。項目を選んでも閉じない。 */
+let cartPanelOpen = false;
+function paintCartPanel(){ document.getElementById("cartPanel").classList.toggle("open", cartPanelOpen);}
+document.getElementById("btnCart").addEventListener("click", () => { cartPanelOpen =!cartPanelOpen; paintCartPanel();});
 document.getElementById("btnStart").addEventListener("click", () => {
 if (hasSave() &&!confirm("保存された進行があります。最初から始めますか？")) return;
 world = createInitialWorld(CART.data); kawa = []; recent = {}; saveRecent(); saveWorld(); showGame();
